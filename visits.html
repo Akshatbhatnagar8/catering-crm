@@ -102,6 +102,21 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent)}
 .month-nav button{background:none;border:1px solid var(--border);color:var(--ink);padding:4px 10px;border-radius:6px;font-size:13px}
 .month-nav span{font-size:13px;font-weight:600;flex:1;text-align:center}
 
+/* FOOD QUALITY */
+.fq-section{margin-top:14px;border-top:1px solid var(--border);padding-top:12px}
+.fq-section-label{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#888;margin-bottom:8px}
+.fq-row{display:flex;gap:6px;align-items:flex-start;margin-bottom:8px}
+.fq-row select,.fq-row input{font-size:12px;padding:6px 8px}
+.fq-row select.item-sel{flex:2}
+.fq-row input.issue-inp{flex:3}
+.fq-row select.sev-sel{flex:1;min-width:80px}
+.fq-row button{padding:5px 8px;font-size:12px;flex-shrink:0}
+.fq-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:600;margin:2px}
+.fq-pill.minor{background:#e8f5e9;color:#2e7d32}
+.fq-pill.major{background:#fff4d6;color:#b37700}
+.fq-pill.critical{background:#fdecea;color:#c0392b}
+.fq-block{margin-top:10px;margin-bottom:4px}
+
 .empty{color:#aaa;font-size:13px;padding:30px 0;text-align:center}
 
 @media(max-width:600px){
@@ -144,6 +159,19 @@ const sb=createClient(
 const RESTAURANTS=["All","Ubud","Sanur","Jimbaran","Kuta"];
 const MANAGERS=["Pawan","Pooja","Arunabh"];
 const AVATAR_INITIALS={Pawan:"PW",Pooja:"PJ",Arunabh:"AR"};
+
+const FOOD_ITEMS={
+  "Starters":["Samosa","Aloo Tikki","Paneer Tikka","Chicken Tikka","Seekh Kebab","Hara Bhara Kebab","Dahi Puri","Pani Puri","Bhel Puri","Spring Roll","Chicken 65","Fish Tikka","Vegetable Cutlet","Chaat","Papdi Chaat"],
+  "Soups":["Tomato Shorba","Dal Shorba","Sweet Corn Soup","Mulligatawny","Lentil Soup"],
+  "Mains – Veg":["Dal Makhani","Dal Tadka","Chana Masala","Rajma","Paneer Butter Masala","Paneer Tikka Masala","Shahi Paneer","Palak Paneer","Matar Paneer","Kadai Paneer","Aloo Gobi","Bhindi Masala","Baingan Bharta","Mix Veg","Aloo Matar","Mushroom Masala","Sarson da Saag"],
+  "Mains – Non Veg":["Butter Chicken","Chicken Tikka Masala","Chicken Curry","Chicken Rogan Josh","Chicken Do Pyaza","Mutton Rogan Josh","Mutton Curry","Mutton Korma","Fish Curry","Prawn Masala","Prawn Curry","Lamb Biryani","Keema Matar"],
+  "Rice & Biryani":["Steamed Rice","Jeera Rice","Veg Biryani","Chicken Biryani","Mutton Biryani","Veg Pulao","Peas Pulao","Lemon Rice","Curd Rice"],
+  "Breads":["Naan","Butter Naan","Garlic Naan","Roti","Tandoori Roti","Paratha","Lachha Paratha","Puri","Bhatura","Kulcha"],
+  "Salads & Raita":["Green Salad","Kachumber Salad","Boondi Raita","Cucumber Raita","Mix Veg Raita","Onion Raita"],
+  "Condiments":["Pickle","Papad","Green Chutney","Tamarind Chutney","Mint Chutney","Butter"],
+  "Desserts":["Gulab Jamun","Rasgulla","Kheer","Gajar Halwa","Suji Halwa","Jalebi","Rabri","Kulfi","Ice Cream","Phirni","Ras Malai","Ladoo","Barfi","Halwa"],
+  "Beverages":["Lassi (Sweet)","Lassi (Salted)","Mango Lassi","Chai","Masala Chai","Cold Coffee","Fresh Lime Soda","Mango Juice","Watermelon Juice","Coconut Water"]
+};
 
 let visits=[];
 let activeTab="All";
@@ -453,7 +481,17 @@ function visitCard(v){
       <div class="field-label">Improvements / Actions Taken</div>
       ${v.improvements?`<div class="field-text">${esc(v.improvements)}</div>`:`<div class="field-empty">${v.status==="resolved"?"No notes added":"Pending"}</div>`}
     </div>
-    ${v.status==="resolved"&&v.resolvedAt?`<div style="font-size:10px;color:#aaa;margin-top:4px">Resolved ${fmtDate(v.resolvedAt)}${v.resolvedBy?" by "+esc(v.resolvedBy):""}</div>`:""}`;
+    ${v.status==="resolved"&&v.resolvedAt?`<div style="font-size:10px;color:#aaa;margin-top:4px">Resolved ${fmtDate(v.resolvedAt)}${v.resolvedBy?" by "+esc(v.resolvedBy):""}</div>`:""}
+    ${(v.foodIssues||[]).length?`
+    <div class="fq-block">
+      <div class="field-label">Food Quality Issues</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">
+        ${(v.foodIssues||[]).map(fi=>`
+          <span class="fq-pill ${fi.severity}" title="${esc(fi.issue)}">
+            ${fi.severity==="critical"?"⚠ ":fi.severity==="major"?"● ":"○ "}${esc(fi.item)}${fi.issue?` — ${esc(fi.issue)}`:""}
+          </span>`).join("")}
+      </div>
+    </div>`:""}`;
 
   const actions=document.createElement("div");actions.className="card-actions";
   if(v.status==="open"){
@@ -502,6 +540,13 @@ function renderForm(v){
     <textarea id="f_findings" rows="4" placeholder="What did you observe? Quality issues, service gaps, maintenance, cleanliness, staff behaviour…">${esc(v?.findings||"")}</textarea>
     <label>Improvements / Actions Taken</label>
     <textarea id="f_improvements" rows="3" placeholder="What was done or instructed to improve this?">${esc(v?.improvements||"")}</textarea>
+
+    <div class="fq-section">
+      <div class="fq-section-label">Food Quality Issues</div>
+      <div id="fq-rows"></div>
+      <button type="button" class="ghost" id="addFqRow" style="font-size:12px;padding:5px 10px;margin-top:4px">+ Add Food Item</button>
+    </div>
+
     <div class="dlg-actions">
       <button class="ghost" id="cancelBtn">Cancel</button>
       <button id="saveBtn">${isNew?"Log Visit":"Save"}</button>
@@ -510,6 +555,36 @@ function renderForm(v){
   document.getElementById("formModal").classList.add("show");
   dlg.querySelector("#cancelBtn").onclick=()=>document.getElementById("formModal").classList.remove("show");
   dlg.querySelector("#saveBtn").onclick=()=>saveForm(v);
+
+  // seed existing food issues
+  (v?.foodIssues||[]).forEach(fi=>addFqRow(fi));
+  dlg.querySelector("#addFqRow").onclick=()=>addFqRow(null);
+}
+
+function foodItemOptions(selected=""){
+  let html=`<option value="">— Select item —</option>`;
+  Object.entries(FOOD_ITEMS).forEach(([cat,items])=>{
+    html+=`<optgroup label="${cat}">`;
+    items.forEach(i=>html+=`<option value="${i}" ${i===selected?"selected":""}>${i}</option>`);
+    html+=`</optgroup>`;
+  });
+  return html;
+}
+
+function addFqRow(fi){
+  const wrap=document.getElementById("fq-rows");
+  const div=document.createElement("div");div.className="fq-row";
+  div.innerHTML=`
+    <select class="item-sel">${foodItemOptions(fi?.item)}</select>
+    <input class="issue-inp" placeholder="Describe the issue" value="${esc(fi?.issue||"")}"/>
+    <select class="sev-sel">
+      <option value="minor" ${fi?.severity==="minor"?"selected":""}>Minor</option>
+      <option value="major" ${fi?.severity==="major"?"selected":""}>Major</option>
+      <option value="critical" ${fi?.severity==="critical"?"selected":""}>Critical</option>
+    </select>
+    <button type="button" class="danger" style="padding:5px 8px">✕</button>`;
+  div.querySelector(".danger").onclick=()=>div.remove();
+  wrap.appendChild(div);
 }
 
 async function saveForm(existing){
@@ -518,6 +593,11 @@ async function saveForm(existing){
   saveBtn.textContent="Saving…";saveBtn.disabled=true;
   const visitedBy=[...document.querySelectorAll(".mgr-check:checked")].map(c=>c.value);
   if(!visitedBy.length){saveBtn.textContent="Save";saveBtn.disabled=false;alert("Select at least one manager.");return;}
+  const foodIssues=[...document.querySelectorAll("#fq-rows .fq-row")].map(r=>({
+    item:r.querySelector(".item-sel").value,
+    issue:r.querySelector(".issue-inp").value.trim(),
+    severity:r.querySelector(".sev-sel").value,
+  })).filter(fi=>fi.item);
   const v={
     id:existing?.id||uid(),
     visitedBy,
@@ -525,6 +605,7 @@ async function saveForm(existing){
     visitDate:g("f_date"),
     findings:g("f_findings"),
     improvements:g("f_improvements"),
+    foodIssues,
     status:existing?.status||"open",
     createdAt:existing?.createdAt||new Date().toISOString(),
     resolvedAt:existing?.resolvedAt||null,
