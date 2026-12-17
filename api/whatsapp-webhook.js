@@ -147,17 +147,27 @@ export default async function handler(req, res) {
   const state = await getConversationState(from);
   state.messages.push({ role: "user", content: userText });
 
-  // Call Claude (lazy import)
-  const { default: Anthropic } = await import("@anthropic-ai/sdk");
-  const anthropic = new Anthropic({ apiKey: ANTHROPIC_API_KEY });
-  const response = await anthropic.messages.create({
-    model: "claude-sonnet-4-5",
-    max_tokens: 500,
-    system: SYSTEM_PROMPT,
-    messages: state.messages,
+  // Call Claude via direct API fetch
+  const claudeRes = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "x-api-key": ANTHROPIC_API_KEY,
+      "anthropic-version": "2023-06-01",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "claude-sonnet-4-5",
+      max_tokens: 500,
+      system: SYSTEM_PROMPT,
+      messages: state.messages,
+    }),
   });
-
-  const assistantText = response.content[0].text;
+  const claudeData = await claudeRes.json();
+  const assistantText = claudeData.content?.[0]?.text;
+  if (!assistantText) {
+    console.error("Claude error:", JSON.stringify(claudeData));
+    return res.status(200).end();
+  }
 
   // Check if Claude wants to save a visit
   const saveMatch = assistantText.match(/SAVE_VISIT:(\{.*\})/);
