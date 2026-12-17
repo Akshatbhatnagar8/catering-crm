@@ -180,7 +180,7 @@ async function loadAll(){
   render();
 }
 
-async function upsert(v){await sb.from("visits").upsert({id:v.id,data:v})}
+async function upsert(v){return await sb.from("visits").upsert({id:v.id,data:v})}
 async function deleteVisit(id){visits=visits.filter(x=>x.id!==id);await sb.from("visits").delete().eq("id",id);render()}
 
 function filtered(){
@@ -484,7 +484,7 @@ function renderForm(v){
       </div>
       <div>
         <label>Restaurant</label>
-        <select id="f_rest">${RESTAURANTS.filter(r=>r!=="All").map(r=>`<option ${r===(v?.restaurant||activeTab!=="All"?activeTab:"Ubud")?"selected":""}>${r}</option>`).join("")}</select>
+        <select id="f_rest">${RESTAURANTS.filter(r=>r!=="All").map(r=>`<option ${r===(v?.restaurant||(activeTab!=="All"?activeTab:"Ubud"))?"selected":""}>${r}</option>`).join("")}</select>
       </div>
     </div>
     <label>Visit Date</label>
@@ -519,8 +519,17 @@ async function saveForm(existing){
     resolvedAt:existing?.resolvedAt||null,
     resolvedBy:existing?.resolvedBy||null,
   };
+  const{error}=await upsert(v);
+  if(error){
+    saveBtn.textContent="Error — retry";saveBtn.disabled=false;
+    alert("Save failed: "+error.message);return;
+  }
   if(existing){const i=visits.indexOf(existing);visits[i]=v}else visits.unshift(v);
-  await upsert(v);
+  // navigate to the month of the saved visit so it's visible
+  if(v.visitDate){
+    const d=new Date(v.visitDate);
+    curYear=d.getFullYear();curMonth=d.getMonth();
+  }
   document.getElementById("formModal").classList.remove("show");
   render();
 }
