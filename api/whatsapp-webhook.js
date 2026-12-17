@@ -104,7 +104,7 @@ async function saveVisit(from, visitData) {
 }
 
 async function sendWhatsAppMessage(to, text) {
-  await fetch(`https://graph.facebook.com/v19.0/${PHONE_NUMBER_ID}/messages`, {
+  const waRes = await fetch(`https://graph.facebook.com/v21.0/${PHONE_NUMBER_ID}/messages`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${WA_TOKEN}`,
@@ -117,6 +117,8 @@ async function sendWhatsAppMessage(to, text) {
       text: { body: text },
     }),
   });
+  const waData = await waRes.json();
+  console.log("WA send result:", JSON.stringify(waData));
 }
 
 export default async function handler(req, res) {
