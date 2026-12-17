@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>The Chowk - Restaurant Visits</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--ink:#222;--muted:#777;--accent:#b8541a;--border:#e3e0d8;--warn:#c0392b;--ok:#2e7d32;--amber:#b37700;--amber-bg:#fff4d6;--green-bg:#e8f5e9;--red-bg:#fdecea}
+*{box-sizing:border-box;font-family:-apple-system,Segoe UI,Roboto,sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink)}
+a{text-decoration:none}
+header{background:#fff;border-bottom:1px solid var(--border);padding:12px 20px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:20}
+header h1{font-size:16px;margin:0;flex:1}
+button{background:var(--accent);color:#fff;border:0;padding:8px 14px;border-radius:6px;cursor:pointer;font-size:13px;font-family:inherit}
+button.ghost{background:#fff;color:var(--ink);border:1px solid var(--border)}
+button.danger{background:#fff;color:var(--warn);border:1px solid var(--border)}
+button.ok-btn{background:#fff;color:var(--ok);border:1px solid var(--border)}
+
+/* TABS */
+.tabs{display:flex;border-bottom:2px solid var(--border);padding:0 20px;background:#fff;overflow-x:auto}
+.tab{padding:10px 16px;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-2px;white-space:nowrap;transition:color .15s}
+.tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+
+/* MANAGER FILTER */
+.filter-bar{display:flex;gap:8px;padding:12px 20px;overflow-x:auto;background:#fff;border-bottom:1px solid var(--border)}
+.filter-bar button{padding:5px 14px;border-radius:20px;font-size:12px;background:#fff;color:#666;border:1px solid var(--border)}
+.filter-bar button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+
+/* SUMMARY */
+.summary-bar{display:flex;gap:10px;padding:14px 20px;overflow-x:auto}
+.stat{background:#fff;border:1px solid var(--border);border-radius:10px;padding:10px 16px;min-width:110px;text-align:center;flex-shrink:0}
+.stat .val{font-size:20px;font-weight:700;color:var(--accent)}
+.stat .lbl{font-size:11px;color:var(--muted);margin-top:2px;text-transform:uppercase;letter-spacing:.4px}
+
+/* VISIT CARDS */
+.section{padding:0 20px 30px}
+.section-hdr{display:flex;align-items:center;justify-content:space-between;margin:16px 0 10px}
+.section-hdr h2{font-size:13px;font-weight:700;color:#555;text-transform:uppercase;letter-spacing:.5px;margin:0}
+
+.visit-card{background:#fff;border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:12px;transition:box-shadow .15s}
+.visit-card:hover{box-shadow:0 4px 16px rgba(0,0,0,.07)}
+.visit-card.open{border-left:4px solid var(--amber)}
+.visit-card.resolved{border-left:4px solid var(--ok)}
+
+.card-top{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:12px;gap:12px}
+.manager-row{display:flex;align-items:center;gap:10px}
+.avatar{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;color:#fff;flex-shrink:0}
+.manager-name{font-size:14px;font-weight:700;color:var(--ink)}
+.visit-meta{font-size:11px;color:var(--muted);margin-top:2px}
+.badges{display:flex;gap:6px;align-items:center;flex-wrap:wrap;flex-shrink:0}
+.badge{display:inline-block;padding:3px 9px;border-radius:20px;font-size:11px;font-weight:600}
+.badge.open{background:var(--amber-bg);color:var(--amber)}
+.badge.resolved{background:var(--green-bg);color:var(--ok)}
+.badge.restaurant{background:#f0ede8;color:#666}
+
+.field-block{margin-bottom:10px}
+.field-label{font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#aaa;font-weight:700;margin-bottom:4px}
+.field-text{font-size:13px;color:var(--ink);line-height:1.5;white-space:pre-wrap}
+.field-empty{font-size:12px;color:#ccc;font-style:italic}
+
+.card-actions{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+.card-actions button{font-size:11px;padding:5px 10px}
+
+/* MODAL */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-start;justify-content:center;z-index:50;padding:40px 16px;overflow-y:auto}
+.modal.show{display:flex}
+.dialog{background:#fff;border-radius:12px;width:540px;max-width:100%;padding:24px;margin:auto}
+.dialog h2{margin:0 0 16px;font-size:17px}
+label{display:block;font-size:11px;color:#555;margin:12px 0 3px;text-transform:uppercase;letter-spacing:.4px}
+input,select,textarea{width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;font-size:13px;font-family:inherit;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+.row{display:flex;gap:10px}
+.row>div{flex:1}
+.dlg-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+
+/* MANAGER AVATARS */
+.av-Pawan{background:#1565c0}
+.av-Pooja{background:#6a1b9a}
+.av-Arunabh{background:#2e7d32}
+
+.empty{color:#aaa;font-size:13px;padding:30px 0;text-align:center}
+
+@media(max-width:600px){
+  .section{padding:0 12px 20px}
+  .summary-bar{padding:10px 12px}
+  header{padding:10px 12px}
+  .card-top{flex-direction:column;gap:6px}
+}
+</style>
+</head>
+<body>
+<header>
+  <a href="/home.html" style="color:#b8541a;font-size:20px;margin-right:4px" title="Home">⌂</a>
+  <h1>🏪 Restaurant Visits</h1>
+  <button onclick="openAdd()">+ Log Visit</button>
+</header>
+
+<div class="tabs" id="tabs"></div>
+<div class="filter-bar" id="filterBar"></div>
+<div class="summary-bar" id="summaryBar"></div>
+<div id="main"></div>
+
+<div class="modal" id="formModal">
+  <div class="dialog" id="formDialog"></div>
+</div>
+<div class="modal" id="resolveModal">
+  <div class="dialog" id="resolveDialog"></div>
+</div>
+
+<script type="module">
+import{createClient}from"https://esm.sh/@supabase/supabase-js@2";
+const sb=createClient(
+  "https://lvcioeljvwahvsulgilt.supabase.co",
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx2Y2lvZWxqdndhaHZzdWxnaWx0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU1NDU4MjIsImV4cCI6MjA5MTEyMTgyMn0.RnOOCg3x-ltDU3H-yME5g8Vd6XCHILXqqFjyWDD1AJs"
+);
+
+const RESTAURANTS=["All","Ubud","Sanur","Jimbaran","Kuta"];
+const MANAGERS=["Pawan","Pooja","Arunabh"];
+const AVATAR_INITIALS={Pawan:"PW",Pooja:"PJ",Arunabh:"AR"};
+
+let visits=[];
+let activeTab="All";
+let activeManager="All";
+
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const esc=s=>(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtDate=d=>{if(!d)return"";const dt=new Date(d);return dt.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})};
+const today=()=>new Date().toISOString().slice(0,10);
+
+async function loadAll(){
+  const{data,error}=await sb.from("visits").select("data").order("updated_at",{ascending:false});
+  if(error){
+    if(error.code==="42P01"){
+      document.getElementById("main").innerHTML=`<div style="padding:40px 20px;text-align:center;color:var(--warn);font-size:14px">
+        ⚠ Run this in Supabase SQL editor first:<br><br>
+        <code style="display:inline-block;background:#f0ede8;padding:10px 14px;border-radius:6px;font-size:12px;text-align:left">
+        create table visits (id text primary key, data jsonb, updated_at timestamptz default now());<br>
+        alter table visits enable row level security;<br>
+        create policy "allow all" on visits for all using (true) with check (true);
+        </code>
+      </div>`;
+      return;
+    }
+    console.error(error);return;
+  }
+  visits=(data||[]).map(r=>r.data);
+  render();
+}
+
+async function upsert(v){await sb.from("visits").upsert({id:v.id,data:v})}
+async function deleteVisit(id){visits=visits.filter(x=>x.id!==id);await sb.from("visits").delete().eq("id",id);render()}
+
+function filtered(){
+  return visits.filter(v=>{
+    if(activeTab!=="All"&&v.restaurant!==activeTab)return false;
+    if(activeManager!=="All"&&v.visitedBy!==activeManager)return false;
+    return true;
+  });
+}
+
+function render(){
+  renderTabs();
+  renderFilterBar();
+  renderSummary();
+  renderMain();
+}
+
+function renderTabs(){
+  const el=document.getElementById("tabs");
+  el.innerHTML=RESTAURANTS.map(r=>`<div class="tab${r===activeTab?" active":""}" data-r="${r}">${r}</div>`).join("");
+  el.querySelectorAll(".tab").forEach(t=>t.onclick=()=>{activeTab=t.dataset.r;render()});
+}
+
+function renderFilterBar(){
+  const el=document.getElementById("filterBar");
+  const all=["All",...MANAGERS];
+  el.innerHTML=all.map(m=>`<button class="${m===activeManager?"active":""}" data-m="${m}">${m}</button>`).join("");
+  el.querySelectorAll("button").forEach(b=>b.onclick=()=>{activeManager=b.dataset.m;render()});
+}
+
+function renderSummary(){
+  const f=filtered();
+  const open=f.filter(v=>v.status==="open").length;
+  const resolved=f.filter(v=>v.status==="resolved").length;
+  const thisMonth=f.filter(v=>v.visitDate&&v.visitDate.startsWith(new Date().toISOString().slice(0,7))).length;
+  document.getElementById("summaryBar").innerHTML=`
+    <div class="stat"><div class="val">${f.length}</div><div class="lbl">Total Visits</div></div>
+    <div class="stat"><div class="val" style="color:${open?"var(--amber)":"var(--ok)"}">${open}</div><div class="lbl">Open Findings</div></div>
+    <div class="stat"><div class="val" style="color:var(--ok)">${resolved}</div><div class="lbl">Resolved</div></div>
+    <div class="stat"><div class="val" style="color:var(--accent)">${thisMonth}</div><div class="lbl">This Month</div></div>`;
+}
+
+function renderMain(){
+  const root=document.getElementById("main");
+  root.innerHTML="";
+  const f=filtered().slice().sort((a,b)=>b.visitDate.localeCompare(a.visitDate));
+
+  const open=f.filter(v=>v.status==="open");
+  const resolved=f.filter(v=>v.status==="resolved");
+
+  const sec=document.createElement("div");sec.className="section";
+
+  if(!f.length){
+    sec.innerHTML=`<div class="empty">No visits logged yet. Use the + Log Visit button to get started.</div>`;
+  } else {
+    if(open.length){
+      const hdr=document.createElement("div");hdr.className="section-hdr";
+      hdr.innerHTML=`<h2>Open Findings (${open.length})</h2>`;
+      sec.appendChild(hdr);
+      open.forEach(v=>sec.appendChild(visitCard(v)));
+    }
+    if(resolved.length){
+      const hdr=document.createElement("div");hdr.className="section-hdr";
+      hdr.innerHTML=`<h2>Resolved (${resolved.length})</h2>`;
+      sec.appendChild(hdr);
+      resolved.forEach(v=>sec.appendChild(visitCard(v)));
+    }
+  }
+  root.appendChild(sec);
+}
+
+function visitCard(v){
+  const card=document.createElement("div");
+  card.className=`visit-card ${v.status}`;
+
+  const initials=AVATAR_INITIALS[v.visitedBy]||v.visitedBy?.slice(0,2).toUpperCase()||"?";
+
+  card.innerHTML=`
+    <div class="card-top">
+      <div class="manager-row">
+        <div class="avatar av-${v.visitedBy}">${initials}</div>
+        <div>
+          <div class="manager-name">${esc(v.visitedBy)}</div>
+          <div class="visit-meta">${fmtDate(v.visitDate)}${activeTab==="All"?" · "+esc(v.restaurant):""}</div>
+        </div>
+      </div>
+      <div class="badges">
+        ${activeTab==="All"?`<span class="badge restaurant">${esc(v.restaurant)}</span>`:""}
+        <span class="badge ${v.status}">${v.status==="open"?"Open":"Resolved"}</span>
+      </div>
+    </div>
+    <div class="field-block">
+      <div class="field-label">Findings</div>
+      ${v.findings?`<div class="field-text">${esc(v.findings)}</div>`:`<div class="field-empty">No findings recorded</div>`}
+    </div>
+    <div class="field-block">
+      <div class="field-label">Improvements / Actions Taken</div>
+      ${v.improvements?`<div class="field-text">${esc(v.improvements)}</div>`:`<div class="field-empty">${v.status==="resolved"?"No notes added":"Pending"}</div>`}
+    </div>
+    ${v.status==="resolved"&&v.resolvedAt?`<div style="font-size:10px;color:#aaa;margin-top:4px">Resolved ${fmtDate(v.resolvedAt)}${v.resolvedBy?" by "+esc(v.resolvedBy):""}</div>`:""}`;
+
+  const actions=document.createElement("div");actions.className="card-actions";
+  if(v.status==="open"){
+    actions.innerHTML+=`<button class="ok-btn" data-id="${v.id}" data-action="resolve">✓ Mark Resolved</button>`;
+  }
+  actions.innerHTML+=`<button class="ghost" data-id="${v.id}" data-action="edit">Edit</button>`;
+  actions.innerHTML+=`<button class="danger" data-id="${v.id}" data-action="delete">Delete</button>`;
+  actions.querySelectorAll("button").forEach(b=>b.onclick=()=>{
+    const{action,id}=b.dataset;
+    if(action==="resolve")openResolve(id);
+    else if(action==="edit")openEdit(id);
+    else if(action==="delete"&&confirm("Delete this visit log?"))deleteVisit(id);
+  });
+  card.appendChild(actions);
+  return card;
+}
+
+function openAdd(){renderForm(null)}
+function openEdit(id){renderForm(visits.find(x=>x.id===id))}
+
+function renderForm(v){
+  const isNew=!v;
+  const dlg=document.getElementById("formDialog");
+  dlg.innerHTML=`
+    <h2>${isNew?"Log Visit":"Edit Visit"}</h2>
+    <div class="row">
+      <div>
+        <label>Manager</label>
+        <select id="f_manager">${MANAGERS.map(m=>`<option ${m===(v?.visitedBy)?"selected":""}>${m}</option>`).join("")}</select>
+      </div>
+      <div>
+        <label>Restaurant</label>
+        <select id="f_rest">${RESTAURANTS.filter(r=>r!=="All").map(r=>`<option ${r===(v?.restaurant||activeTab!=="All"?activeTab:"Ubud")?"selected":""}>${r}</option>`).join("")}</select>
+      </div>
+    </div>
+    <label>Visit Date</label>
+    <input type="date" id="f_date" value="${v?.visitDate||today()}"/>
+    <label>Findings</label>
+    <textarea id="f_findings" rows="4" placeholder="What did you observe? Quality issues, service gaps, maintenance, cleanliness, staff behaviour…">${esc(v?.findings||"")}</textarea>
+    <label>Improvements / Actions Taken</label>
+    <textarea id="f_improvements" rows="3" placeholder="What was done or instructed to improve this?">${esc(v?.improvements||"")}</textarea>
+    <div class="dlg-actions">
+      <button class="ghost" id="cancelBtn">Cancel</button>
+      <button id="saveBtn">${isNew?"Log Visit":"Save"}</button>
+    </div>`;
+
+  document.getElementById("formModal").classList.add("show");
+  dlg.querySelector("#cancelBtn").onclick=()=>document.getElementById("formModal").classList.remove("show");
+  dlg.querySelector("#saveBtn").onclick=()=>saveForm(v);
+}
+
+async function saveForm(existing){
+  const g=id=>document.getElementById(id)?.value||"";
+  const saveBtn=document.getElementById("saveBtn");
+  saveBtn.textContent="Saving…";saveBtn.disabled=true;
+  const v={
+    id:existing?.id||uid(),
+    visitedBy:g("f_manager"),
+    restaurant:g("f_rest"),
+    visitDate:g("f_date"),
+    findings:g("f_findings"),
+    improvements:g("f_improvements"),
+    status:existing?.status||"open",
+    createdAt:existing?.createdAt||new Date().toISOString(),
+    resolvedAt:existing?.resolvedAt||null,
+    resolvedBy:existing?.resolvedBy||null,
+  };
+  if(existing){const i=visits.indexOf(existing);visits[i]=v}else visits.unshift(v);
+  await upsert(v);
+  document.getElementById("formModal").classList.remove("show");
+  render();
+}
+
+function openResolve(id){
+  const dlg=document.getElementById("resolveDialog");
+  const v=visits.find(x=>x.id===id);
+  dlg.innerHTML=`
+    <h2>✓ Mark as Resolved</h2>
+    <div style="font-size:13px;color:var(--muted);margin-bottom:14px">${esc(v?.restaurant)} visit by ${esc(v?.visitedBy)} on ${fmtDate(v?.visitDate)}</div>
+    <label>Improvements / Actions Taken</label>
+    <textarea id="r_improvements" rows="4" placeholder="What was done to resolve the findings?">${esc(v?.improvements||"")}</textarea>
+    <label>Resolved by</label>
+    <select id="r_by">
+      ${MANAGERS.map(m=>`<option>${m}</option>`).join("")}
+    </select>
+    <div class="dlg-actions">
+      <button class="ghost" id="rCancel">Cancel</button>
+      <button id="rSave">Mark Resolved</button>
+    </div>`;
+
+  document.getElementById("resolveModal").classList.add("show");
+  dlg.querySelector("#rCancel").onclick=()=>document.getElementById("resolveModal").classList.remove("show");
+  dlg.querySelector("#rSave").onclick=async()=>{
+    const improvements=document.getElementById("r_improvements").value;
+    const resolvedBy=document.getElementById("r_by").value;
+    const v2={...v,status:"resolved",improvements,resolvedAt:new Date().toISOString(),resolvedBy};
+    const i=visits.indexOf(v);visits[i]=v2;
+    await upsert(v2);
+    document.getElementById("resolveModal").classList.remove("show");
+    render();
+  };
+}
+
+document.getElementById("formModal").onclick=e=>{if(e.target===e.currentTarget)e.currentTarget.classList.remove("show")};
+document.getElementById("resolveModal").onclick=e=>{if(e.target===e.currentTarget)e.currentTarget.classList.remove("show")};
+loadAll();
+</script>
+</body>
+</html>
