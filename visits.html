@@ -183,10 +183,12 @@ async function loadAll(){
 async function upsert(v){return await sb.from("visits").upsert({id:v.id,data:v})}
 async function deleteVisit(id){visits=visits.filter(x=>x.id!==id);await sb.from("visits").delete().eq("id",id);render()}
 
+function mgrsOf(v){return Array.isArray(v.visitedBy)?v.visitedBy:[v.visitedBy].filter(Boolean)}
+
 function filtered(){
   return visits.filter(v=>{
     if(activeTab!=="All"&&v.restaurant!==activeTab)return false;
-    if(activeManager!=="All"&&v.visitedBy!==activeManager)return false;
+    if(activeManager!=="All"&&!mgrsOf(v).includes(activeManager))return false;
     return true;
   });
 }
@@ -230,7 +232,7 @@ function monthFiltered(){
   return visits.filter(v=>{
     if(!v.visitDate||!v.visitDate.startsWith(mk))return false;
     if(activeTab!=="All"&&v.restaurant!==activeTab)return false;
-    if(activeManager!=="All"&&v.visitedBy!==activeManager)return false;
+    if(activeManager!=="All"&&!mgrsOf(v).includes(activeManager))return false;
     return true;
   });
 }
@@ -242,7 +244,7 @@ function lastMonthFiltered(){
   return visits.filter(v=>{
     if(!v.visitDate||!v.visitDate.startsWith(mk))return false;
     if(activeTab!=="All"&&v.restaurant!==activeTab)return false;
-    if(activeManager!=="All"&&v.visitedBy!==activeManager)return false;
+    if(activeManager!=="All"&&!mgrsOf(v).includes(activeManager))return false;
     return true;
   });
 }
@@ -265,7 +267,7 @@ function renderAnalysis(){
 
   // visits by manager
   const byMgr={};
-  MANAGERS.forEach(m=>{byMgr[m]=f.filter(v=>v.visitedBy===m).length});
+  MANAGERS.forEach(m=>{byMgr[m]=f.filter(v=>mgrsOf(v).includes(m)).length});
 
   // visits by restaurant
   const byRest={};
@@ -332,7 +334,7 @@ function renderAnalysis(){
     <div class="a-card">
       <h3>Resolution Rate by Manager</h3>
       ${MANAGERS.map(m=>{
-        const mv=f.filter(v=>v.visitedBy===m);
+        const mv=f.filter(v=>mgrsOf(v).includes(m));
         const r=mv.filter(v=>v.status==="resolved").length;
         const pct=mv.length?Math.round(r/mv.length*100):null;
         return`<div class="a-row">
@@ -426,14 +428,15 @@ function visitCard(v){
   const card=document.createElement("div");
   card.className=`visit-card ${v.status}`;
 
-  const initials=AVATAR_INITIALS[v.visitedBy]||v.visitedBy?.slice(0,2).toUpperCase()||"?";
+  const managers=Array.isArray(v.visitedBy)?v.visitedBy:[v.visitedBy].filter(Boolean);
+  const avatarsHtml=managers.map(m=>`<div class="avatar av-${m}" style="width:32px;height:32px;font-size:12px">${AVATAR_INITIALS[m]||m.slice(0,2).toUpperCase()}</div>`).join("");
 
   card.innerHTML=`
     <div class="card-top">
       <div class="manager-row">
-        <div class="avatar av-${v.visitedBy}">${initials}</div>
+        <div style="display:flex;gap:-4px;margin-right:4px">${avatarsHtml}</div>
         <div>
-          <div class="manager-name">${esc(v.visitedBy)}</div>
+          <div class="manager-name">${managers.map(esc).join(" & ")}</div>
           <div class="visit-meta">${fmtDate(v.visitDate)}${activeTab==="All"?" · "+esc(v.restaurant):""}</div>
         </div>
       </div>
@@ -478,8 +481,15 @@ function renderForm(v){
     <h2>${isNew?"Log Visit":"Edit Visit"}</h2>
     <div class="row">
       <div>
-        <label>Manager</label>
-        <select id="f_manager">${MANAGERS.map(m=>`<option ${m===(v?.visitedBy)?"selected":""}>${m}</option>`).join("")}</select>
+        <label>Who Visited</label>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px">
+          ${MANAGERS.map(m=>{
+            const sel=(v?.visitedBy||[]).includes(m)||(Array.isArray(v?.visitedBy)&&v.visitedBy.includes(m));
+            return`<label style="display:flex;align-items:center;gap:5px;font-size:13px;text-transform:none;letter-spacing:0;color:var(--ink);margin:0;cursor:pointer">
+              <input type="checkbox" class="mgr-check" value="${m}" ${sel?"checked":""} style="width:auto;padding:0"> ${m}
+            </label>`;
+          }).join("")}
+        </div>
       </div>
       <div>
         <label>Restaurant</label>
@@ -506,9 +516,11 @@ async function saveForm(existing){
   const g=id=>document.getElementById(id)?.value||"";
   const saveBtn=document.getElementById("saveBtn");
   saveBtn.textContent="Saving…";saveBtn.disabled=true;
+  const visitedBy=[...document.querySelectorAll(".mgr-check:checked")].map(c=>c.value);
+  if(!visitedBy.length){saveBtn.textContent="Save";saveBtn.disabled=false;alert("Select at least one manager.");return;}
   const v={
     id:existing?.id||uid(),
-    visitedBy:g("f_manager"),
+    visitedBy,
     restaurant:g("f_rest"),
     visitDate:g("f_date"),
     findings:g("f_findings"),
