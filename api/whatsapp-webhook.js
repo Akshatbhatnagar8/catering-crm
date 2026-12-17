@@ -158,7 +158,7 @@ export default async function handler(req, res) {
       "content-type": "application/json",
     },
     body: JSON.stringify({
-      model: "claude-haiku-4-5-20250714",
+      model: "claude-haiku-5-5",
       max_tokens: 500,
       system: SYSTEM_PROMPT,
       messages: state.messages,
