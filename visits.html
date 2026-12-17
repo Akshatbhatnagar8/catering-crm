@@ -106,11 +106,17 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent)}
 .fq-section{margin-top:14px;border-top:1px solid var(--border);padding-top:12px}
 .fq-section-label{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#888;margin-bottom:8px}
 .fq-row{display:flex;gap:6px;align-items:flex-start;margin-bottom:8px}
-.fq-row select,.fq-row input{font-size:12px;padding:6px 8px}
-.fq-row select.item-sel{flex:2}
+.fq-row input{font-size:12px;padding:6px 8px}
+.fq-row .item-wrap{flex:2;position:relative}
+.fq-row input.item-inp{width:100%}
 .fq-row input.issue-inp{flex:3}
-.fq-row select.sev-sel{flex:1;min-width:80px}
+.fq-row select.sev-sel{flex:1;min-width:80px;font-size:12px;padding:6px 8px}
 .fq-row button{padding:5px 8px;font-size:12px;flex-shrink:0}
+.ac-list{position:absolute;top:100%;left:0;right:0;background:#fff;border:1px solid var(--border);border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.1);z-index:100;max-height:180px;overflow-y:auto;display:none}
+.ac-list.show{display:block}
+.ac-item{padding:7px 10px;font-size:12px;cursor:pointer;color:var(--ink)}
+.ac-item:hover,.ac-item.active{background:#f6f5f1}
+.ac-cat{padding:4px 10px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#aaa;background:#faf9f7}
 .fq-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:600;margin:2px}
 .fq-pill.minor{background:#e8f5e9;color:#2e7d32}
 .fq-pill.major{background:#fff4d6;color:#b37700}
@@ -561,29 +567,54 @@ function renderForm(v){
   dlg.querySelector("#addFqRow").onclick=()=>addFqRow(null);
 }
 
-function foodItemOptions(selected=""){
-  let html=`<option value="">— Select item —</option>`;
-  Object.entries(FOOD_ITEMS).forEach(([cat,items])=>{
-    html+=`<optgroup label="${cat}">`;
-    items.forEach(i=>html+=`<option value="${i}" ${i===selected?"selected":""}>${i}</option>`);
-    html+=`</optgroup>`;
-  });
-  return html;
-}
+const ALL_FOOD_ITEMS=Object.entries(FOOD_ITEMS).flatMap(([cat,items])=>items.map(i=>({cat,name:i})));
 
 function addFqRow(fi){
   const wrap=document.getElementById("fq-rows");
   const div=document.createElement("div");div.className="fq-row";
   div.innerHTML=`
-    <select class="item-sel">${foodItemOptions(fi?.item)}</select>
-    <input class="issue-inp" placeholder="Describe the issue" value="${esc(fi?.issue||"")}"/>
+    <div class="item-wrap">
+      <input class="item-inp" placeholder="Type food item…" autocomplete="off" value="${esc(fi?.item||"")}"/>
+      <div class="ac-list"></div>
+    </div>
+    <input class="issue-inp" placeholder="What was wrong?" value="${esc(fi?.issue||"")}"/>
     <select class="sev-sel">
-      <option value="minor" ${fi?.severity==="minor"?"selected":""}>Minor</option>
+      <option value="minor" ${(fi?.severity||"minor")==="minor"?"selected":""}>Minor</option>
       <option value="major" ${fi?.severity==="major"?"selected":""}>Major</option>
       <option value="critical" ${fi?.severity==="critical"?"selected":""}>Critical</option>
     </select>
     <button type="button" class="danger" style="padding:5px 8px">✕</button>`;
+
   div.querySelector(".danger").onclick=()=>div.remove();
+
+  const inp=div.querySelector(".item-inp");
+  const list=div.querySelector(".ac-list");
+  let activeIdx=-1;
+
+  function showSuggestions(q){
+    const matches=ALL_FOOD_ITEMS.filter(f=>f.name.toLowerCase().includes(q.toLowerCase()));
+    if(!matches.length||!q){list.classList.remove("show");return;}
+    // group by category
+    const byCat={};
+    matches.forEach(f=>{(byCat[f.cat]=byCat[f.cat]||[]).push(f.name)});
+    list.innerHTML=Object.entries(byCat).map(([cat,names])=>
+      `<div class="ac-cat">${cat}</div>`+names.map(n=>`<div class="ac-item" data-name="${esc(n)}">${esc(n)}</div>`).join("")
+    ).join("");
+    list.classList.add("show");
+    activeIdx=-1;
+    list.querySelectorAll(".ac-item").forEach(el=>el.onclick=()=>{inp.value=el.dataset.name;list.classList.remove("show");});
+  }
+
+  inp.addEventListener("input",()=>showSuggestions(inp.value));
+  inp.addEventListener("keydown",e=>{
+    const items=[...list.querySelectorAll(".ac-item")];
+    if(e.key==="ArrowDown"){e.preventDefault();activeIdx=Math.min(activeIdx+1,items.length-1);items.forEach((el,i)=>el.classList.toggle("active",i===activeIdx));}
+    else if(e.key==="ArrowUp"){e.preventDefault();activeIdx=Math.max(activeIdx-1,0);items.forEach((el,i)=>el.classList.toggle("active",i===activeIdx));}
+    else if(e.key==="Enter"&&activeIdx>=0){e.preventDefault();inp.value=items[activeIdx].dataset.name;list.classList.remove("show");}
+    else if(e.key==="Escape"){list.classList.remove("show");}
+  });
+  inp.addEventListener("blur",()=>setTimeout(()=>list.classList.remove("show"),150));
+
   wrap.appendChild(div);
 }
 
@@ -594,7 +625,7 @@ async function saveForm(existing){
   const visitedBy=[...document.querySelectorAll(".mgr-check:checked")].map(c=>c.value);
   if(!visitedBy.length){saveBtn.textContent="Save";saveBtn.disabled=false;alert("Select at least one manager.");return;}
   const foodIssues=[...document.querySelectorAll("#fq-rows .fq-row")].map(r=>({
-    item:r.querySelector(".item-sel").value,
+    item:r.querySelector(".item-inp").value.trim(),
     issue:r.querySelector(".issue-inp").value.trim(),
     severity:r.querySelector(".sev-sel").value,
   })).filter(fi=>fi.item);
