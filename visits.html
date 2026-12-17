@@ -78,6 +78,30 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent)}
 .av-Pooja{background:#6a1b9a}
 .av-Arunabh{background:#2e7d32}
 
+/* ANALYSIS */
+.analysis-toggle{display:flex;align-items:center;justify-content:space-between;padding:10px 20px;background:#fff;border-bottom:1px solid var(--border);cursor:pointer;font-size:13px;font-weight:600;color:#555}
+.analysis-toggle:hover{color:var(--accent)}
+.analysis-section{padding:16px 20px 10px;display:none}
+.analysis-section.show{display:block}
+.analysis-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;margin-bottom:16px}
+.a-card{background:#fff;border:1px solid var(--border);border-radius:12px;padding:18px}
+.a-card h3{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#888;margin:0 0 14px}
+.a-row{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.a-label{font-size:12px;color:var(--ink);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a-bar-wrap{flex:2;background:#f0ede8;border-radius:4px;height:8px;overflow:hidden}
+.a-bar{height:100%;border-radius:4px;background:var(--accent)}
+.a-bar.blue{background:#1565c0}
+.a-bar.purple{background:#6a1b9a}
+.a-bar.green{background:#2e7d32}
+.a-count{font-size:12px;color:#888;min-width:28px;text-align:right}
+.a-stat-row{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.a-stat{flex:1;min-width:80px;background:#f6f5f1;border-radius:8px;padding:10px;text-align:center}
+.a-stat .v{font-size:18px;font-weight:700;color:var(--accent)}
+.a-stat .l{font-size:10px;color:#aaa;margin-top:2px;text-transform:uppercase;letter-spacing:.4px}
+.month-nav{display:flex;align-items:center;gap:10px;padding:8px 20px;background:#fff;border-bottom:1px solid var(--border)}
+.month-nav button{background:none;border:1px solid var(--border);color:var(--ink);padding:4px 10px;border-radius:6px;font-size:13px}
+.month-nav span{font-size:13px;font-weight:600;flex:1;text-align:center}
+
 .empty{color:#aaa;font-size:13px;padding:30px 0;text-align:center}
 
 @media(max-width:600px){
@@ -97,7 +121,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent)}
 
 <div class="tabs" id="tabs"></div>
 <div class="filter-bar" id="filterBar"></div>
+<div class="month-nav" id="monthNav"></div>
 <div class="summary-bar" id="summaryBar"></div>
+<div class="analysis-toggle" id="analysisToggle" onclick="toggleAnalysis()">▼ Show Analysis</div>
+<div class="analysis-section" id="analysisSection"></div>
 <div id="main"></div>
 
 <div class="modal" id="formModal">
@@ -121,6 +148,12 @@ const AVATAR_INITIALS={Pawan:"PW",Pooja:"PJ",Arunabh:"AR"};
 let visits=[];
 let activeTab="All";
 let activeManager="All";
+let showAnalysis=false;
+
+// month state: null = all time, else "YYYY-MM"
+const now=new Date();
+let curYear=now.getFullYear();
+let curMonth=now.getMonth(); // 0-indexed
 
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const esc=s=>(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -161,8 +194,179 @@ function filtered(){
 function render(){
   renderTabs();
   renderFilterBar();
+  renderMonthNav();
   renderSummary();
+  if(showAnalysis)renderAnalysis();
   renderMain();
+}
+
+function toggleAnalysis(){
+  showAnalysis=!showAnalysis;
+  document.getElementById("analysisToggle").textContent=(showAnalysis?"▲ Hide Analysis":"▼ Show Analysis");
+  if(showAnalysis)renderAnalysis();
+  else document.getElementById("analysisSection").innerHTML="";
+  document.getElementById("analysisSection").classList.toggle("show",showAnalysis);
+}
+
+function monthKey(){return`${curYear}-${String(curMonth+1).padStart(2,"0")}`}
+function monthLabel(){return new Date(curYear,curMonth,1).toLocaleDateString("en-GB",{month:"long",year:"numeric"})}
+
+function renderMonthNav(){
+  const el=document.getElementById("monthNav");
+  el.innerHTML=`
+    <button onclick="shiftMonth(-1)">‹</button>
+    <span>${monthLabel()}</span>
+    <button onclick="shiftMonth(1)">›</button>`;
+}
+
+function shiftMonth(d){
+  curMonth+=d;
+  if(curMonth<0){curMonth=11;curYear--}
+  if(curMonth>11){curMonth=0;curYear++}
+  render();
+}
+
+function monthFiltered(){
+  const mk=monthKey();
+  return visits.filter(v=>{
+    if(!v.visitDate||!v.visitDate.startsWith(mk))return false;
+    if(activeTab!=="All"&&v.restaurant!==activeTab)return false;
+    if(activeManager!=="All"&&v.visitedBy!==activeManager)return false;
+    return true;
+  });
+}
+
+function lastMonthFiltered(){
+  let lm=curMonth-1,ly=curYear;
+  if(lm<0){lm=11;ly--}
+  const mk=`${ly}-${String(lm+1).padStart(2,"0")}`;
+  return visits.filter(v=>{
+    if(!v.visitDate||!v.visitDate.startsWith(mk))return false;
+    if(activeTab!=="All"&&v.restaurant!==activeTab)return false;
+    if(activeManager!=="All"&&v.visitedBy!==activeManager)return false;
+    return true;
+  });
+}
+
+function bar(val,max,cls=""){
+  const pct=max?Math.round(val/max*100):0;
+  return`<div class="a-bar-wrap"><div class="a-bar ${cls}" style="width:${pct}%"></div></div>`;
+}
+
+function renderAnalysis(){
+  const el=document.getElementById("analysisSection");
+  const f=monthFiltered();
+  const lf=lastMonthFiltered();
+  const total=f.length;
+  const open=f.filter(v=>v.status==="open").length;
+  const resolved=f.filter(v=>v.status==="resolved").length;
+  const ltotal=lf.length;
+  const momSign=total>=ltotal?"+":"";
+  const momDiff=total-ltotal;
+
+  // visits by manager
+  const byMgr={};
+  MANAGERS.forEach(m=>{byMgr[m]=f.filter(v=>v.visitedBy===m).length});
+
+  // visits by restaurant
+  const byRest={};
+  RESTAURANTS.filter(r=>r!=="All").forEach(r=>{byRest[r]=f.filter(v=>v.restaurant===r).length});
+
+  // resolution rate by manager
+  const resRate={};
+  MANAGERS.forEach(m=>{
+    const mv=f.filter(v=>v.visitedBy===m);
+    resRate[m]=mv.length?Math.round(mv.filter(v=>v.status==="resolved").length/mv.length*100):null;
+  });
+
+  // visits by day of week
+  const DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+  const byDow=Array(7).fill(0);
+  f.forEach(v=>{if(v.visitDate)byDow[new Date(v.visitDate).getDay()]++});
+  const maxDow=Math.max(...byDow,1);
+
+  // avg resolution time (days)
+  const resolved_visits=f.filter(v=>v.status==="resolved"&&v.visitDate&&v.resolvedAt);
+  let avgResTime=null;
+  if(resolved_visits.length){
+    const days=resolved_visits.map(v=>Math.round((new Date(v.resolvedAt)-new Date(v.visitDate))/(86400000)));
+    avgResTime=Math.round(days.reduce((a,b)=>a+b,0)/days.length);
+  }
+
+  const maxMgr=Math.max(...Object.values(byMgr),1);
+  const maxRest=Math.max(...Object.values(byRest),1);
+  const mgr_colors={Pawan:"blue",Pooja:"purple",Arunabh:"green"};
+
+  el.innerHTML=`<div class="analysis-grid">
+
+    <div class="a-card">
+      <h3>Month Overview</h3>
+      <div class="a-stat-row">
+        <div class="a-stat"><div class="v">${total}</div><div class="l">Visits</div></div>
+        <div class="a-stat"><div class="v" style="color:${open?"var(--amber)":"var(--ok)"}">${open}</div><div class="l">Open</div></div>
+        <div class="a-stat"><div class="v" style="color:var(--ok)">${resolved}</div><div class="l">Resolved</div></div>
+        <div class="a-stat"><div class="v" style="color:${momDiff>=0?"var(--ok)":"var(--warn)"}">${momSign}${momDiff}</div><div class="l">vs Last Mo</div></div>
+      </div>
+      ${avgResTime!==null?`<div style="font-size:12px;color:#888;margin-top:4px">Avg resolution time: <strong>${avgResTime} day${avgResTime===1?"":"s"}</strong></div>`:""}
+    </div>
+
+    <div class="a-card">
+      <h3>Visits by Manager</h3>
+      ${MANAGERS.map(m=>`
+        <div class="a-row">
+          <div class="a-label">${m}</div>
+          ${bar(byMgr[m],maxMgr,mgr_colors[m])}
+          <div class="a-count">${byMgr[m]}</div>
+        </div>`).join("")}
+    </div>
+
+    <div class="a-card">
+      <h3>Visits by Restaurant</h3>
+      ${RESTAURANTS.filter(r=>r!=="All").map(r=>`
+        <div class="a-row">
+          <div class="a-label">${r}</div>
+          ${bar(byRest[r],maxRest)}
+          <div class="a-count">${byRest[r]}</div>
+        </div>`).join("")}
+    </div>
+
+    <div class="a-card">
+      <h3>Resolution Rate by Manager</h3>
+      ${MANAGERS.map(m=>{
+        const mv=f.filter(v=>v.visitedBy===m);
+        const r=mv.filter(v=>v.status==="resolved").length;
+        const pct=mv.length?Math.round(r/mv.length*100):null;
+        return`<div class="a-row">
+          <div class="a-label">${m}</div>
+          ${bar(pct??0,100,mgr_colors[m])}
+          <div class="a-count">${pct===null?"—":pct+"%"}</div>
+        </div>`;
+      }).join("")}
+    </div>
+
+    <div class="a-card">
+      <h3>Visits by Day of Week</h3>
+      ${DOW.map((d,i)=>`
+        <div class="a-row">
+          <div class="a-label">${d}</div>
+          ${bar(byDow[i],maxDow)}
+          <div class="a-count">${byDow[i]}</div>
+        </div>`).join("")}
+    </div>
+
+    <div class="a-card">
+      <h3>Open Findings by Restaurant</h3>
+      ${RESTAURANTS.filter(r=>r!=="All").map(r=>{
+        const cnt=f.filter(v=>v.restaurant===r&&v.status==="open").length;
+        return`<div class="a-row">
+          <div class="a-label">${r}</div>
+          ${bar(cnt,Math.max(...RESTAURANTS.filter(x=>x!=="All").map(x=>f.filter(v=>v.restaurant===x&&v.status==="open").length),1),"" )}
+          <div class="a-count" style="color:${cnt?"var(--amber)":"#aaa"}">${cnt}</div>
+        </div>`;
+      }).join("")}
+    </div>
+
+  </div>`;
 }
 
 function renderTabs(){
@@ -179,21 +383,21 @@ function renderFilterBar(){
 }
 
 function renderSummary(){
-  const f=filtered();
+  const f=monthFiltered();
   const open=f.filter(v=>v.status==="open").length;
   const resolved=f.filter(v=>v.status==="resolved").length;
-  const thisMonth=f.filter(v=>v.visitDate&&v.visitDate.startsWith(new Date().toISOString().slice(0,7))).length;
+  const allTime=filtered().length;
   document.getElementById("summaryBar").innerHTML=`
-    <div class="stat"><div class="val">${f.length}</div><div class="lbl">Total Visits</div></div>
+    <div class="stat"><div class="val">${f.length}</div><div class="lbl">This Month</div></div>
     <div class="stat"><div class="val" style="color:${open?"var(--amber)":"var(--ok)"}">${open}</div><div class="lbl">Open Findings</div></div>
     <div class="stat"><div class="val" style="color:var(--ok)">${resolved}</div><div class="lbl">Resolved</div></div>
-    <div class="stat"><div class="val" style="color:var(--accent)">${thisMonth}</div><div class="lbl">This Month</div></div>`;
+    <div class="stat"><div class="val" style="color:#aaa">${allTime}</div><div class="lbl">All Time</div></div>`;
 }
 
 function renderMain(){
   const root=document.getElementById("main");
   root.innerHTML="";
-  const f=filtered().slice().sort((a,b)=>b.visitDate.localeCompare(a.visitDate));
+  const f=monthFiltered().slice().sort((a,b)=>b.visitDate.localeCompare(a.visitDate));
 
   const open=f.filter(v=>v.status==="open");
   const resolved=f.filter(v=>v.status==="resolved");
