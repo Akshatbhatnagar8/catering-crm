@@ -1,13 +1,9 @@
-import Anthropic from "@anthropic-ai/sdk";
-
 const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN;
 const WA_TOKEN = process.env.WHATSAPP_TOKEN;
 const PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
-
-const anthropic = new Anthropic({ apiKey: ANTHROPIC_API_KEY });
 
 const RESTAURANTS = ["Ubud", "Sanur", "Jimbaran", "Kuta"];
 
@@ -151,7 +147,9 @@ export default async function handler(req, res) {
   const state = await getConversationState(from);
   state.messages.push({ role: "user", content: userText });
 
-  // Call Claude
+  // Call Claude (lazy import)
+  const { default: Anthropic } = await import("@anthropic-ai/sdk");
+  const anthropic = new Anthropic({ apiKey: ANTHROPIC_API_KEY });
   const response = await anthropic.messages.create({
     model: "claude-sonnet-4-5",
     max_tokens: 500,
