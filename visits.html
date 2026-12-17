@@ -116,14 +116,14 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent)}
 <header>
   <a href="/home.html" style="color:#b8541a;font-size:20px;margin-right:4px" title="Home">⌂</a>
   <h1>🏪 Restaurant Visits</h1>
-  <button onclick="openAdd()">+ Log Visit</button>
+  <button id="addBtn">+ Log Visit</button>
 </header>
 
 <div class="tabs" id="tabs"></div>
 <div class="filter-bar" id="filterBar"></div>
 <div class="month-nav" id="monthNav"></div>
 <div class="summary-bar" id="summaryBar"></div>
-<div class="analysis-toggle" id="analysisToggle" onclick="toggleAnalysis()">▼ Show Analysis</div>
+<div class="analysis-toggle" id="analysisToggle">▼ Show Analysis</div>
 <div class="analysis-section" id="analysisSection"></div>
 <div id="main"></div>
 
@@ -213,10 +213,9 @@ function monthLabel(){return new Date(curYear,curMonth,1).toLocaleDateString("en
 
 function renderMonthNav(){
   const el=document.getElementById("monthNav");
-  el.innerHTML=`
-    <button onclick="shiftMonth(-1)">‹</button>
-    <span>${monthLabel()}</span>
-    <button onclick="shiftMonth(1)">›</button>`;
+  el.innerHTML=`<button id="prevMonth">‹</button><span>${monthLabel()}</span><button id="nextMonth">›</button>`;
+  el.querySelector("#prevMonth").onclick=()=>shiftMonth(-1);
+  el.querySelector("#nextMonth").onclick=()=>shiftMonth(1);
 }
 
 function shiftMonth(d){
@@ -566,6 +565,8 @@ function openResolve(id){
 
 document.getElementById("formModal").onclick=e=>{if(e.target===e.currentTarget)e.currentTarget.classList.remove("show")};
 document.getElementById("resolveModal").onclick=e=>{if(e.target===e.currentTarget)e.currentTarget.classList.remove("show")};
+document.getElementById("addBtn").onclick=()=>openAdd();
+document.getElementById("analysisToggle").onclick=()=>toggleAnalysis();
 loadAll();
 </script>
 </body>
