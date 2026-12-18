@@ -22,6 +22,9 @@ button{font-family:inherit;cursor:pointer}
 .btn{background:#fff;color:var(--ink);border:1px solid var(--border);padding:7px 14px;border-radius:6px;font-size:13px;display:inline-block}
 .btn:hover{border-color:#bdb8aa}
 .btn.sm{padding:4px 10px;font-size:12px}
+.btn.danger{background:#b3261e;color:#fff;border-color:#b3261e}
+.btn.link{border-color:transparent;background:none;color:var(--muted,#7a7566)}
+.btn.link:hover{color:#b3261e;border-color:transparent}
 .btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
 .btn:disabled{opacity:.4;cursor:default}
 main{max-width:1180px;margin:0 auto;padding:16px 20px 40px}
@@ -426,6 +429,29 @@ function openResolve(v,issue){
   modal.classList.add("show");(stock?who:note).focus();
 }
 
+function openDelete(v,issue){
+  const err=h("div",{class:"err"});
+  const del=h("button",{class:"btn danger",type:"button"},"Delete issue");
+  del.addEventListener("click",async()=>{
+    del.disabled=true;err.textContent="";
+    const issues=v.issues.filter(x=>x.id!==issue.id);
+    const v2=withIssues(v,issues,null);
+    const{error}=await sb.from("visits").upsert({id:v.id,data:v2});
+    if(error){err.textContent=`Couldn't delete: ${error.message}`;del.disabled=false;return}
+    if(issue.todoId)await sb.from("todos").delete().eq("id",issue.todoId);
+    all=all.map(x=>x.id===v.id?v2:x);
+    closeModal();renderAll();
+  });
+  dialog.replaceChildren(
+    h("h3",{},"Delete this issue?"),
+    h("div",{class:"ctx"},`${v.restaurant} · logged ${fmtDay(v.visitDate)} by ${mgrsOf(v).join(" & ")}`,h("br"),h("strong",{},issue.text),
+      h("div",{},"Use this for issues raised by mistake. It is removed from every count and chart"+(issue.todoId?`, and ${issue.assignee||"the assignee"}'s to-do is deleted`:"")+". The visit itself stays. This can't be undone.")),
+    err,
+    h("div",{class:"dlg-actions"},h("button",{class:"btn",type:"button",onclick:closeModal},"Cancel"),del)
+  );
+  modal.classList.add("show");
+}
+
 function openAssign(v,issue){
   const names=[...new Set([...PEOPLE,...all.flatMap(mgrsOf)])];
   const saved=(()=>{try{return localStorage.getItem("chowk_dash_user")||""}catch(e){return ""}})();
@@ -626,7 +652,8 @@ function renderBody(){
       h("div",{class:"of-meta"},`${x.i.type==="stock_out"?"Reported":"Logged"} by ${mgrsOf(x.v).join(" & ")} · ${x.v.restaurant} · ${fmtDay(x.v.visitDate)}`,assignMeta(x.i))),
     h("div",{class:"of-actions"},
       h("button",{class:"btn sm",type:"button",onclick:()=>openAssign(x.v,x.i)},x.i.assignee?"Reassign":"Assign"),
-      h("button",{class:"btn sm",type:"button",onclick:()=>openResolve(x.v,x.i)},label)));
+      h("button",{class:"btn sm",type:"button",onclick:()=>openResolve(x.v,x.i)},label),
+      h("button",{class:"btn sm link",type:"button",title:"Delete an issue raised by mistake",onclick:()=>openDelete(x.v,x.i)},"Delete")));
   const byAge=(a,b)=>a.v.visitDate.localeCompare(b.v.visitDate);
 
   /* open issues board (stock-outs live in their own section) */
