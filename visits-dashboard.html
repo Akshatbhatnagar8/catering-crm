@@ -59,6 +59,18 @@ main{max-width:1180px;margin:0 auto;padding:16px 20px 40px}
 .tbl-btn{padding:3px 10px;font-size:11px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--muted)}
 .span-4{grid-column:span 4}.span-5{grid-column:span 5}.span-6{grid-column:span 6}.span-7{grid-column:span 7}.span-8{grid-column:span 8}.span-12{grid-column:span 12}
 .card.top-align{align-self:start}
+.dt-wrap{overflow-x:auto}
+.dt{display:grid;grid-template-columns:96px repeat(7,minmax(104px,1fr));gap:2px;min-width:760px;align-items:stretch}
+.dt .dh{font-size:11px;color:var(--muted);text-align:center;padding:4px 0;font-weight:600}
+.dt .dh.sel{color:var(--ink)}
+.dt .dh small{display:block;font-weight:500;font-size:10px}
+.dt .dname{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;padding:6px 0}
+.dcell{border-radius:6px;background:#faf9f6;min-height:52px;padding:6px 4px;text-align:center;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.dcell.done{background:var(--green-bg)}
+.dcell.sel{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.dcell .dsub{font-size:11px;color:var(--muted)}
+.dt .dfoot{font-size:11px;color:var(--muted);text-align:center;padding:6px 0;border-top:1px solid var(--border);margin-top:4px}
+.dt .dfoot strong{display:block;color:var(--ink);font-size:13px}
 .of-actions{display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
 .tag.type{background:#ebe9e2;color:#444;font-weight:600;margin-right:2px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
@@ -568,6 +580,41 @@ function renderBody(){
   );
   const scoreCard=card("span-12","Manager scorecard",`Who did what, week of ${fmt(wk)}`,scoreTable,null);
 
+  /* daily tracker */
+  const dayList=Array.from({length:7},(_,k)=>addDays(wk,k));
+  const dayLabel=d=>`${DAYS[new Date(d).getUTCDay()]} ${+d.slice(8)}`;
+  const visitsBy=(m,d)=>outletBase.filter(v=>v.visitDate===d&&mgrsOf(v).includes(m));
+  const statusText=(m,d)=>{
+    if(d>today)return "";
+    if(noVisit.some(x=>x.date===d&&x.name===m))return "No visit";
+    return d===today?"Not yet":"Not logged";
+  };
+  const trackerCell=(m,d)=>{
+    const vs=visitsBy(m,d),cls="dcell"+(d===today?" sel":"");
+    if(vs.length){
+      const n=vs.reduce((t,v)=>t+v.issues.length,0);
+      return h("div",{class:cls+" done"},[...new Set(vs.map(v=>v.restaurant))].map(o=>h("span",{class:"tag",style:"margin:0"},o)),
+        h("div",{class:"dsub"},n?`${n} ${n===1?"issue":"issues"}`:"all good"));
+    }
+    const st=d>today?"·":statusText(m,d);
+    return h("div",{class:cls,title:st==="Not logged"?"Nothing logged this day":null},h("span",{class:"muted"},st==="Not logged"?"–":st));
+  };
+  const tgrid=h("div",{class:"dt"},
+    h("div",{}),
+    dayList.map(d=>h("div",{class:"dh"+(d===today?" sel":"")},dayLabel(d).split(" ")[0],h("small",{},`${+d.slice(8)} ${MONTHS[+d.slice(5,7)-1]}`))),
+    names.map(m=>[h("div",{class:"dname"},avatar(m),m),dayList.map(d=>trackerCell(m,d))]),
+    h("div",{class:"dfoot",style:"text-align:left"},"Outlets covered"),
+    dayList.map(d=>{
+      const vs=outletBase.filter(v=>v.visitDate===d);
+      return h("div",{class:"dfoot"},d>today?"·":h("span",{},h("strong",{},state.outlet==="All"?`${new Set(vs.map(v=>v.restaurant)).size}/${OUTLETS.length}`:(vs.length?"Yes":"No")),`${vs.length} ${vs.length===1?"visit":"visits"}`));
+    })
+  );
+  const trackerCard=card("span-12","Daily tracker",`Who logged what each day, ${fmt(wk)} to ${fmt(wkEnd)}`,h("div",{class:"dt-wrap"},tgrid),
+    {head:["Manager",...dayList.map(dayLabel)],rows:names.map(m=>[m,...dayList.map(d=>{
+      const vs=visitsBy(m,d);
+      return vs.length?[...new Set(vs.map(v=>v.restaurant))].join(" + "):(d>today?"":statusText(m,d));
+    })])});
+
   /* shared row renderers */
   const typeTag=i=>h("span",{class:"tag type"},TYPE_LABEL[i.type]||"Other");
   const issueText=i=>i.type==="food"?sevPill({item:i.item,issue:i.issue,severity:i.severity}):h("span",{},i.text);
@@ -677,7 +724,7 @@ function renderBody(){
   const heat=heatmap(scoped,today,wk);
   const heatCard=card("span-12","Outlet coverage","Visits per outlet per week, latest 12 weeks",heat.el,heat.table);
 
-  document.getElementById("body").replaceChildren(kpis,h("div",{class:"grid"},trendCard,rrCard,scoreCard,boardCard,repeatCard,stockCard,feedCard,heatCard));
+  document.getElementById("body").replaceChildren(kpis,h("div",{class:"grid"},trackerCard,trendCard,rrCard,scoreCard,boardCard,repeatCard,stockCard,feedCard,heatCard));
 }
 
 function renderAll(){renderFilters();renderBody();hideTip()}
