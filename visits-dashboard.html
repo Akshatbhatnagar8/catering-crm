@@ -647,15 +647,20 @@ function renderBody(){
     if(noVisit.some(x=>x.date===d&&x.name===m))return "No visit";
     return d===today?"Not yet":"Not logged";
   };
+  const resolvedBy=(m,d)=>flat(outletBase).filter(x=>x.i.resolvedBy===m&&x.i.resolvedAt&&bali(x.i.resolvedAt)===d).length;
+  const resTxt=r=>`✓ ${r} resolved`;
   const trackerCell=(m,d)=>{
-    const vs=visitsBy(m,d),cls="dcell"+(d===today?" sel":"");
+    const vs=visitsBy(m,d),r=resolvedBy(m,d),cls="dcell"+(d===today?" sel":"");
     if(vs.length){
       const n=vs.reduce((t,v)=>t+v.issues.length,0);
       return h("div",{class:cls+" done"},[...new Set(vs.map(v=>v.restaurant))].map(o=>h("span",{class:"tag",style:"margin:0"},o)),
-        h("div",{class:"dsub"},n?`${n} ${n===1?"issue":"issues"}`:"all good"));
+        h("div",{class:"dsub"},n?`${n} ${n===1?"issue":"issues"}`:"all good"),r?h("div",{class:"dsub"},resTxt(r)):null);
     }
+    if(r)return h("div",{class:cls+" done"},h("div",{class:"dsub"},resTxt(r)));
     const st=d>today?"·":statusText(m,d);
-    return h("div",{class:cls,title:st==="Not logged"?"Nothing logged this day":null},h("span",{class:"muted"},st==="Not logged"?"–":st));
+    // management team has no daily visit expectation: keep their empty days quiet
+    const quiet=TEAM.includes(m)&&(st==="Not yet"||st==="Not logged");
+    return h("div",{class:cls,title:st==="Not logged"?"Nothing logged this day":null},h("span",{class:"muted"},quiet||st==="Not logged"?"–":st));
   };
   const tgrid=h("div",{class:"dt"},
     h("div",{}),
@@ -671,8 +676,9 @@ function renderBody(){
   );
   const trackerCard=card("span-12","Daily tracker",`Who logged what each day, ${fmt(wk)} to ${fmt(wkEnd)}`,h("div",{class:"dt-wrap"},tgrid),
     {head:["Manager",...dayList.map(dayLabel)],rows:[...names,...teamNames].map(m=>[m,...dayList.map(d=>{
-      const vs=visitsBy(m,d);
-      return vs.length?[...new Set(vs.map(v=>v.restaurant))].join(" + "):(d>today?"":statusText(m,d));
+      const vs=visitsBy(m,d),r=resolvedBy(m,d);
+      const t=vs.length?[...new Set(vs.map(v=>v.restaurant))].join(" + "):(d>today||(TEAM.includes(m)&&!r)?"":(r?"":statusText(m,d)));
+      return [t,r?resTxt(r):""].filter(Boolean).join(" · ");
     })])});
 
   /* visits by location (all outlets for the selected week, manager filter applies) */
