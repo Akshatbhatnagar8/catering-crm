@@ -20,6 +20,7 @@ import {
   completeTodo,
   sendText,
 } from "./_shared.js";
+import { buildWeeklyReport } from "./_report.js";
 
 const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN;
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
@@ -92,13 +93,19 @@ const TOOLS = [
     },
   },
   {
+    name: "send_weekly_review",
+    description:
+      "Send the detailed weekly review (issues found, solved and still open) to this manager. Call it when they accept your offer of the weekly review, or ask for it.",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
     name: "no_visit_today",
     description: "Record that the manager did not visit any outlet today, so no more reminders go out today.",
     input_schema: { type: "object", properties: {} },
   },
 ];
 
-function buildSystem(name, today, open, mine = []) {
+function buildSystem(name, today, open, mine = [], offer = false) {
   const foodList = Object.entries(FOOD_ITEMS)
     .map(([cat, items]) => `${cat}: ${items.join(", ")}`)
     .join("\n");
@@ -135,6 +142,8 @@ LOGGED TODAY by ${name} (already saved):
 ${mine.length ? mine.map((v) => `- id=${v.id} | ${v.restaurant}`).join("\n") : "(none)"}
 
 If the manager adds something about an outlet listed under LOGGED TODAY (e.g. "actually I also noticed..."), do NOT restart the flow or re-ask the outlet or food questions. Ask at most one short clarifying question if essential (for a dish: how serious), then call update_visit and confirm in one sentence. Only call save_visit for an outlet NOT already listed there.
+
+${offer ? `WEEKLY REVIEW OFFER: earlier today you messaged ${name} offering a detailed weekly review. If they say yes (or anything that accepts), call send_weekly_review. If they decline, say fine in one short line. After send_weekly_review, ask in one short, serious line whether they want to assign or follow up on anything. Do not repeat the review itself.\n\n` : ""}If the manager asks for the weekly review or summary at any time, call send_weekly_review.
 
 OPEN ISSUES (earlier problems not yet resolved):
 ${openBlock}`;
@@ -252,6 +261,16 @@ async function runTool(block, ctx) {
     };
   }
 
+  if (block.name === "send_weekly_review") {
+    const parts = await buildWeeklyReport(today);
+    for (const part of parts) await sendText(from, part);
+    await setMeta(from, { weeklyOfferDate: null });
+    return {
+      message: "The full weekly review was just sent as separate messages. Do not repeat it. Reply with one short, serious line asking whether they want to assign or follow up on anything.",
+      finished: false,
+    };
+  }
+
   if (block.name === "no_visit_today") {
     if ((ctx.mine || []).length) {
       return { message: "The manager already logged a visit today, so nothing was recorded. Just say a brief goodbye.", finished: true };
@@ -301,7 +320,8 @@ export default async function handler(req, res) {
     if (!state || state.date !== today || !Array.isArray(state.messages)) state = { date: today, messages: [] };
     state.messages.push({ role: "user", content: message.text.body.trim() });
 
-    const system = buildSystem(manager.name, today, open, mine);
+    const offer = Boolean(meta.weeklyOfferDate) && (Date.parse(today) - Date.parse(meta.weeklyOfferDate)) / 86400000 <= 2;
+    const system = buildSystem(manager.name, today, open, mine, offer);
     const ctx = { manager, from, today, mine, open };
     let reply = "";
     let finished = false;
