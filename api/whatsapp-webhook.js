@@ -8,7 +8,7 @@ import {
   dbDelete,
   getMeta,
   setMeta,
-  getManagers,
+  getVisitors,
   getOpenFindings,
   visitsSince,
   PEOPLE,
@@ -323,7 +323,7 @@ export default async function handler(req, res) {
   if (!message || (message.type !== "text" && message.type !== "audio")) return res.status(200).end();
 
   const from = message.from;
-  const manager = getManagers().find((m) => m.number === from);
+  const manager = getVisitors().find((m) => m.number === from);
   if (!manager) {
     console.log("Ignoring message from a number that is not a configured manager");
     return res.status(200).end();

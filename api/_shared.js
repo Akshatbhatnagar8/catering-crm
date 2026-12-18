@@ -101,6 +101,20 @@ export function getManagers() {
     .filter((m) => m.number);
 }
 
+// Management team (Mei, Vicky, Yuli, Bertha, Komang): can log visits via Chowky any time,
+// but get no daily nudge, follow-up or weekly offer. Env: TEAM_n_NUMBER / TEAM_n_NAME (n = 1..8).
+export function getTeam() {
+  return [1, 2, 3, 4, 5, 6, 7, 8]
+    .map((i) => ({
+      number: (process.env[`TEAM_${i}_NUMBER`] || "").replace(/\D/g, ""),
+      name: process.env[`TEAM_${i}_NAME`] || "Team",
+      team: true,
+    }))
+    .filter((m) => m.number);
+}
+
+export const getVisitors = () => [...getManagers(), ...getTeam()];
+
 export const mgrsOf = (v) => (Array.isArray(v.visitedBy) ? v.visitedBy : [v.visitedBy].filter(Boolean));
 
 /* ---------- per-issue model ----------

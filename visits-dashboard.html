@@ -76,6 +76,7 @@ main{max-width:1180px;margin:0 auto;padding:16px 20px 40px}
 .dt .dh{font-size:11px;color:var(--muted);text-align:center;padding:4px 0;font-weight:600}
 .dt .dh.sel{color:var(--ink)}
 .dt .dh small{display:block;font-weight:500;font-size:10px}
+.dt .dgroup{grid-column:1/-1;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:12px 0 2px;border-top:1px solid var(--border);margin-top:6px}
 .dt .dname{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;padding:6px 0}
 .dcell{border-radius:6px;background:#faf9f6;min-height:52px;padding:6px 4px;text-align:center;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 .dcell.done{background:var(--green-bg)}
@@ -202,8 +203,9 @@ const sb=createClient(
 
 const OUTLETS=["Ubud","Sanur","Jimbaran","Kuta"];
 const MANAGERS=["Pawan","Pooja","Arunabh","Akshat"];
+const TEAM=["Mei","Vicky","Yuli","Bertha","Komang"];
 const PEOPLE=["Pawan","Pooja","Arunabh","Akshat","Anahita","Mei","Bertha","Yuli","Vicky","Komang","Elva","Intan","Kartika"];
-const AV_COLOR={Pawan:"#1565c0",Pooja:"#6a1b9a",Arunabh:"#2e7d32",Akshat:"#b8541a"};
+const AV_COLOR={Pawan:"#1565c0",Pooja:"#6a1b9a",Arunabh:"#2e7d32",Akshat:"#b8541a",Mei:"#00838f",Vicky:"#ad1457",Yuli:"#5d4037",Bertha:"#455a64",Komang:"#7b6a00"};
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const DAYS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 const SEV=["minor","major","critical"];
@@ -546,7 +548,7 @@ function renderToday(){
 
 function renderFilters(){
   const curWk=weekStart(baliToday());
-  const mgrNames=[...new Set([...MANAGERS,...all.flatMap(mgrsOf)])];
+  const mgrNames=[...new Set([...MANAGERS,...TEAM,...all.flatMap(mgrsOf)])];
   const shift=n=>()=>{state.wk=addDays(state.wk,7*n);renderAll()};
   document.getElementById("filters").replaceChildren(
     h("div",{class:"weeknav"},
@@ -616,8 +618,9 @@ function renderBody(){
   /* manager scorecard */
   const weekVisitsAll=outletBase.filter(v=>between(v.visitDate,wk,wkEnd));
   const active=new Set(weekVisitsAll.flatMap(mgrsOf));
-  const names=[...new Set([...MANAGERS,...active])].filter(m=>state.mgr==="All"||m===state.mgr);
-  const score=names.map(m=>{
+  const names=[...new Set([...MANAGERS,...active])].filter(m=>!TEAM.includes(m)&&(state.mgr==="All"||m===state.mgr));
+  const teamNames=TEAM.filter(m=>state.mgr==="All"||m===state.mgr);
+  const scoreFor=list=>list.map(m=>{
     const vs=weekVisitsAll.filter(v=>mgrsOf(v).includes(m));
     return{m,visits:vs.length,outlets:[...new Set(vs.map(v=>v.restaurant))],
       raised:flat(vs).length,
@@ -625,14 +628,15 @@ function renderBody(){
       stillOpen:flat(outletBase).filter(x=>isOpen(x)&&mgrsOf(x.v).includes(m)).length,
       assigned:flat(outletBase).filter(x=>isOpen(x)&&x.i.assignee===m).length};
   }).sort((a,b)=>b.visits-a.visits||b.resolved-a.resolved);
-  const scoreTable=h("table",{},
-    h("thead",{},h("tr",{},h("th",{},"Manager"),h("th",{},"Outlets visited"),["Visits","Issues raised","Resolved by them","Open from their visits","Open assigned to them"].map(c=>h("th",{class:"num"},c)))),
-    h("tbody",{},score.map(r=>h("tr",{},
+  const scoreTableFor=(rows,label)=>h("table",{},
+    h("thead",{},h("tr",{},h("th",{},label),h("th",{},"Outlets visited"),["Visits","Issues raised","Resolved by them","Open from their visits","Open assigned to them"].map(c=>h("th",{class:"num"},c)))),
+    h("tbody",{},rows.map(r=>h("tr",{},
       h("td",{},h("div",{class:"who"},avatar(r.m),r.m)),
       h("td",{},r.outlets.length?r.outlets.map(o=>h("span",{class:"tag"},o)):h("span",{class:"muted"},"No visits this week")),
       h("td",{class:"num"},r.visits),h("td",{class:"num"},r.raised),h("td",{class:"num"},r.resolved),h("td",{class:"num"},r.stillOpen),h("td",{class:"num"},r.assigned))))
   );
-  const scoreCard=card("span-12","Manager scorecard",`Who did what, week of ${fmt(wk)}`,scoreTable,null);
+  const scoreCard=card("span-12","Manager scorecard",`Who did what, week of ${fmt(wk)}`,scoreTableFor(scoreFor(names),"Manager"),null);
+  const teamCard=teamNames.length?card("span-12","Management team",`Who did what, week of ${fmt(wk)}`,scoreTableFor(scoreFor(teamNames),"Team member"),null):null;
 
   /* daily tracker */
   const dayList=Array.from({length:7},(_,k)=>addDays(wk,k));
@@ -657,6 +661,8 @@ function renderBody(){
     h("div",{}),
     dayList.map(d=>h("div",{class:"dh"+(d===today?" sel":"")},dayLabel(d).split(" ")[0],h("small",{},`${+d.slice(8)} ${MONTHS[+d.slice(5,7)-1]}`))),
     names.map(m=>[h("div",{class:"dname"},avatar(m),m),dayList.map(d=>trackerCell(m,d))]),
+    teamNames.length?h("div",{class:"dgroup"},"Management team"):null,
+    teamNames.map(m=>[h("div",{class:"dname"},avatar(m),m),dayList.map(d=>trackerCell(m,d))]),
     h("div",{class:"dfoot",style:"text-align:left"},"Outlets covered"),
     dayList.map(d=>{
       const vs=outletBase.filter(v=>v.visitDate===d);
@@ -664,7 +670,7 @@ function renderBody(){
     })
   );
   const trackerCard=card("span-12","Daily tracker",`Who logged what each day, ${fmt(wk)} to ${fmt(wkEnd)}`,h("div",{class:"dt-wrap"},tgrid),
-    {head:["Manager",...dayList.map(dayLabel)],rows:names.map(m=>[m,...dayList.map(d=>{
+    {head:["Manager",...dayList.map(dayLabel)],rows:[...names,...teamNames].map(m=>[m,...dayList.map(d=>{
       const vs=visitsBy(m,d);
       return vs.length?[...new Set(vs.map(v=>v.restaurant))].join(" + "):(d>today?"":statusText(m,d));
     })])});
@@ -816,7 +822,7 @@ function renderBody(){
   const heat=heatmap(scoped,today,wk);
   const heatCard=card("span-12","Outlet coverage","Visits per outlet per week, latest 12 weeks",heat.el,heat.table);
 
-  document.getElementById("body").replaceChildren(kpis,h("div",{class:"grid"},trackerCard,locCard,trendCard,rrCard,scoreCard,boardCard,repeatCard,stockCard,feedCard,dismissedCard,heatCard));
+  document.getElementById("body").replaceChildren(kpis,h("div",{class:"grid"},trackerCard,locCard,trendCard,rrCard,scoreCard,teamCard,boardCard,repeatCard,stockCard,feedCard,dismissedCard,heatCard));
 }
 
 function renderAll(){renderFilters();renderBody();hideTip()}
