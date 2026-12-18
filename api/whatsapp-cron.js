@@ -1,44 +1,28 @@
-const WA_TOKEN = process.env.WHATSAPP_TOKEN;
-const PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
-
-const MANAGERS = [
-  { number: process.env.MANAGER_1_NUMBER, name: process.env.MANAGER_1_NAME || "there" },
-  { number: process.env.MANAGER_2_NUMBER, name: process.env.MANAGER_2_NAME || "there" },
-  { number: process.env.MANAGER_3_NUMBER, name: process.env.MANAGER_3_NAME || "there" },
-].filter((m) => m.number);
-
-async function sendWhatsAppMessage(to, text) {
-  const res = await fetch(
-    `https://graph.facebook.com/v19.0/${PHONE_NUMBER_ID}/messages`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${WA_TOKEN}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        to,
-        type: "text",
-        text: { body: text },
-      }),
-    }
-  );
-  return res.json();
-}
+import { baliToday, getManagers, getMeta, setMeta, isCronRequest, mgrsOf, sendProactive, visitsSince } from "./_shared.js";
 
 export default async function handler(req, res) {
-  // Only allow cron calls or GET for testing
-  if (req.method !== "GET" && req.headers["authorization"] !== `Bearer ${process.env.CRON_SECRET}`) {
-    return res.status(401).json({ error: "Unauthorized" });
-  }
+  if (!isCronRequest(req)) return res.status(401).json({ error: "Unauthorized" });
 
+  const today = baliToday();
+  const todaysVisits = await visitsSince(today);
   const results = [];
-  for (const manager of MANAGERS) {
-    const msg = `Hi ${manager.name}! 👋 Did you visit any of The Chowk restaurants today? If yes, reply and I'll help you log your visit and findings.`;
-    const result = await sendWhatsAppMessage(manager.number, msg);
+
+  for (const manager of getManagers()) {
+    const meta = await getMeta(manager.number);
+    let skip = null;
+    if (todaysVisits.some((v) => v.visitDate === today && mgrsOf(v).includes(manager.name))) skip = "already logged today";
+    else if (meta.noVisitDate === today) skip = "said no visit today";
+    else if (meta.lastInboundDate === today) skip = "already messaged today";
+    if (skip) {
+      results.push({ manager: manager.name, skipped: skip });
+      continue;
+    }
+
+    const text = `Hi ${manager.name}, did you visit any of The Chowk restaurants today? Reply here and I'll help you log it, or reply "no visit" if you didn't go.`;
+    const result = await sendProactive(manager.number, "WHATSAPP_TEMPLATE_NAME", [manager.name], text);
+    await setMeta(manager.number, { nudgedDate: today }, meta);
     results.push({ manager: manager.name, result });
   }
 
-  res.status(200).json({ sent: results.length, results });
+  return res.status(200).json({ results });
 }

@@ -1,195 +1,265 @@
+import {
+  RESTAURANTS,
+  FOOD_ITEMS,
+  canonicalFood,
+  baliToday,
+  getRows,
+  dbUpsert,
+  dbDelete,
+  getMeta,
+  setMeta,
+  getManagers,
+  getOpenFindings,
+  sendText,
+} from "./_shared.js";
+
 const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN;
-const WA_TOKEN = process.env.WHATSAPP_TOKEN;
-const PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_KEY = process.env.SUPABASE_KEY;
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
+const MODEL = "claude-haiku-5-5";
+const MAX_TURNS = 5;
 
-const RESTAURANTS = ["Ubud", "Sanur", "Jimbaran", "Kuta"];
-
-const SYSTEM_PROMPT = `You are a friendly operations assistant for The Chowk, an Indian catering restaurant group in Bali with 4 outlets: Ubud, Sanur, Jimbaran, and Kuta.
-
-Your job is to collect a restaurant visit log from a manager via WhatsApp. Keep messages SHORT and conversational — this is WhatsApp, not a form.
-
-Collect this information in a natural conversation:
-1. Which restaurant(s) did they visit? (Ubud, Sanur, Jimbaran, Kuta)
-2. What did they observe? (findings — quality, service, cleanliness, staff, maintenance)
-3. Any food quality issues? If yes, ask which dishes and what was wrong (they can say "no" to skip)
-4. What improvements or actions did they take or instruct?
-
-Once you have everything, confirm with a brief summary and say you've logged it.
-
-Rules:
-- Keep each message under 3 sentences
-- Be warm and professional
-- If they say "nothing to report" or "all good", that's a valid visit — log it with no findings
-- When you have enough info, output EXACTLY this JSON on its own line (nothing else on that line):
-SAVE_VISIT:{"restaurant":"Ubud","findings":"...","foodIssues":[],"improvements":"..."}
-
-For foodIssues use format: [{"item":"Dal Makhani","issue":"Too salty","severity":"major"}]
-Severity options: minor, major, critical
-Restaurant can be a comma-separated list if they visited multiple.`;
-
-async function getConversationState(from) {
-  const res = await fetch(
-    `${SUPABASE_URL}/rest/v1/wa_conversations?id=eq.${from}&select=data`,
-    { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } }
-  );
-  const rows = await res.json();
-  return rows?.[0]?.data || { messages: [], stage: "greeting" };
-}
-
-async function saveConversationState(from, state) {
-  await fetch(`${SUPABASE_URL}/rest/v1/wa_conversations`, {
-    method: "POST",
-    headers: {
-      apikey: SUPABASE_KEY,
-      Authorization: `Bearer ${SUPABASE_KEY}`,
-      "Content-Type": "application/json",
-      Prefer: "resolution=merge-duplicates",
-    },
-    body: JSON.stringify({ id: from, data: state }),
-  });
-}
-
-async function clearConversation(from) {
-  await fetch(`${SUPABASE_URL}/rest/v1/wa_conversations?id=eq.${from}`, {
-    method: "DELETE",
-    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
-  });
-}
-
-async function saveVisit(from, visitData) {
-  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const restaurants = visitData.restaurant.split(",").map((r) => r.trim());
-  const visitDate = new Date().toISOString().slice(0, 10);
-
-  // map manager name from phone number
-  const MANAGER_MAP = {
-    [process.env.MANAGER_1_NUMBER]: process.env.MANAGER_1_NAME || "Manager",
-    [process.env.MANAGER_2_NUMBER]: process.env.MANAGER_2_NAME || "Manager",
-    [process.env.MANAGER_3_NUMBER]: process.env.MANAGER_3_NAME || "Manager",
-  };
-  const managerName = MANAGER_MAP[from] || "Manager";
-
-  for (const restaurant of restaurants) {
-    const visitId = id + "_" + restaurant.toLowerCase().slice(0, 3);
-    await fetch(`${SUPABASE_URL}/rest/v1/visits`, {
-      method: "POST",
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
-        "Content-Type": "application/json",
-        Prefer: "resolution=merge-duplicates",
-      },
-      body: JSON.stringify({
-        id: visitId,
-        data: {
-          id: visitId,
-          visitedBy: [managerName],
-          restaurant,
-          visitDate,
-          findings: visitData.findings || "",
-          foodIssues: visitData.foodIssues || [],
-          improvements: visitData.improvements || "",
-          status: "open",
-          createdAt: new Date().toISOString(),
-          resolvedAt: null,
-          resolvedBy: null,
-          source: "whatsapp",
+const TOOLS = [
+  {
+    name: "save_visit",
+    description:
+      "Save the finished visit log, one entry per outlet visited. Call once you have the outlet(s), what was observed, any food issues (may be empty) and the actions taken. Use an empty string for findings when there was nothing to report.",
+    input_schema: {
+      type: "object",
+      properties: {
+        visits: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              restaurant: { type: "string", enum: RESTAURANTS },
+              findings: { type: "string" },
+              foodIssues: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    item: { type: "string" },
+                    issue: { type: "string" },
+                    severity: { type: "string", enum: ["minor", "major", "critical"] },
+                  },
+                  required: ["item", "issue", "severity"],
+                },
+              },
+              improvements: { type: "string" },
+            },
+            required: ["restaurant", "findings", "foodIssues", "improvements"],
+          },
         },
-      }),
-    });
-  }
-}
-
-async function sendWhatsAppMessage(to, text) {
-  const waRes = await fetch(`https://graph.facebook.com/v21.0/${PHONE_NUMBER_ID}/messages`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${WA_TOKEN}`,
-      "Content-Type": "application/json",
+      },
+      required: ["visits"],
     },
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      to,
-      type: "text",
-      text: { body: text },
-    }),
-  });
-  const waData = await waRes.json();
-  console.log("WA send result:", JSON.stringify(waData));
+  },
+  {
+    name: "resolve_findings",
+    description:
+      "Mark earlier open findings as resolved. Only call when the manager clearly confirms they were fixed. Use the exact ids from the OPEN FINDINGS list.",
+    input_schema: {
+      type: "object",
+      properties: {
+        visit_ids: { type: "array", items: { type: "string" } },
+        note: { type: "string", description: "Short note on what was done to fix it" },
+      },
+      required: ["visit_ids", "note"],
+    },
+  },
+  {
+    name: "no_visit_today",
+    description: "Record that the manager did not visit any outlet today, so no more reminders go out today.",
+    input_schema: { type: "object", properties: {} },
+  },
+];
+
+function buildSystem(name, today, open) {
+  const foodList = Object.entries(FOOD_ITEMS)
+    .map(([cat, items]) => `${cat}: ${items.join(", ")}`)
+    .join("\n");
+
+  const openBlock = open.length
+    ? open
+        .map((v) => {
+          const food = (v.foodIssues || []).map((f) => `${f.item} (${f.issue}, ${f.severity})`).join("; ");
+          const findings = (v.findings || "").slice(0, 160);
+          return `- id=${v.id} | ${v.restaurant} | ${v.visitDate} | ${[findings && `findings: ${findings}`, food && `food: ${food}`].filter(Boolean).join(" | ")}`;
+        })
+        .join("\n")
+    : "(none)";
+
+  return `You are the visit-logging assistant for The Chowk, an Indian catering restaurant group in Bali with four outlets: ${RESTAURANTS.join(", ")}. You are chatting on WhatsApp with ${name}, one of the managers. Today is ${today}.
+
+Keep every message short (under 3 sentences), warm and professional. Ask one question at a time, and never re-ask something the manager already told you.
+
+Flow:
+1. Ask which outlet(s) they visited today. If they did not visit anywhere, call no_visit_today and say a brief goodbye.
+2. Once you know an outlet, check OPEN FINDINGS below for that outlet. If there are any, mention up to 3 briefly and ask whether they have been fixed. For each one the manager clearly confirms as fixed, call resolve_findings with the exact ids and a short note. Do not mark anything resolved on a vague answer.
+3. Ask what they observed today (food, service, cleanliness, staff, maintenance).
+4. Ask about food quality issues: which dish, what was wrong, how serious (minor, major or critical). "None" is a valid answer.
+5. Ask what action they took or instructed.
+6. Call save_visit with one entry per outlet, then confirm in one sentence.
+
+"All good" or "nothing to report" is a valid visit: save it with empty findings, no food issues and empty improvements.
+
+Dish names: when a dish matches one in this menu, use the exact menu name. Otherwise use the manager's own words.
+${foodList}
+
+OPEN FINDINGS (earlier visits not yet resolved):
+${openBlock}`;
 }
 
-export default async function handler(req, res) {
-  // Webhook verification
-  if (req.method === "GET") {
-    const mode = req.query["hub.mode"];
-    const token = req.query["hub.verify_token"];
-    const challenge = req.query["hub.challenge"];
-    if (mode === "subscribe" && token === VERIFY_TOKEN) {
-      return res.status(200).send(challenge);
-    }
-    return res.status(403).end();
-  }
-
-  if (req.method !== "POST") return res.status(405).end();
-
-  const body = req.body;
-  const entry = body?.entry?.[0];
-  const change = entry?.changes?.[0];
-  const message = change?.value?.messages?.[0];
-
-  if (!message || message.type !== "text") return res.status(200).end();
-
-  const from = message.from;
-  const userText = message.text.body.trim();
-
-  // Load conversation history
-  const state = await getConversationState(from);
-  state.messages.push({ role: "user", content: userText });
-
-  // Call Claude via direct API fetch
-  const claudeRes = await fetch("https://api.anthropic.com/v1/messages", {
+async function callClaude(system, messages) {
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
       "x-api-key": ANTHROPIC_API_KEY,
       "anthropic-version": "2023-06-01",
       "content-type": "application/json",
     },
-    body: JSON.stringify({
-      model: "claude-haiku-5-5",
-      max_tokens: 500,
-      system: SYSTEM_PROMPT,
-      messages: state.messages,
-    }),
+    body: JSON.stringify({ model: MODEL, max_tokens: 1500, system, tools: TOOLS, messages }),
   });
-  const claudeData = await claudeRes.json();
-  const assistantText = claudeData.content?.[0]?.text;
-  if (!assistantText) {
-    console.error("Claude error:", JSON.stringify(claudeData));
+  const data = await res.json();
+  if (!data.content) throw new Error(`Claude error: ${JSON.stringify(data)}`);
+  return data;
+}
+
+async function runTool(block, ctx) {
+  const { manager, from, today } = ctx;
+  const input = block.input || {};
+
+  if (block.name === "save_visit") {
+    const saved = [];
+    for (const v of input.visits || []) {
+      if (!RESTAURANTS.includes(v.restaurant)) continue;
+      const foodIssues = (v.foodIssues || []).map((f) => ({
+        item: canonicalFood(f.item),
+        issue: f.issue,
+        severity: ["minor", "major", "critical"].includes(f.severity) ? f.severity : "minor",
+      }));
+      const findings = (v.findings || "").trim();
+      const clean = !findings && !foodIssues.length;
+      const now = new Date().toISOString();
+      const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}_${v.restaurant.slice(0, 3).toLowerCase()}`;
+      await dbUpsert("visits", id, {
+        id,
+        visitedBy: [manager.name],
+        restaurant: v.restaurant,
+        visitDate: today,
+        findings,
+        foodIssues,
+        improvements: (v.improvements || "").trim(),
+        status: clean ? "resolved" : "open",
+        createdAt: now,
+        resolvedAt: clean ? now : null,
+        resolvedBy: clean ? manager.name : null,
+        source: "whatsapp",
+      });
+      saved.push(v.restaurant);
+    }
+    if (!saved.length) return { message: "Nothing saved: no valid outlet was given.", finished: false };
+    return { message: `Saved visits for ${saved.join(", ")}.`, finished: true };
+  }
+
+  if (block.name === "resolve_findings") {
+    const ids = (input.visit_ids || []).filter((i) => /^[\w-]+$/.test(i));
+    const note = (input.note || "").trim();
+    let count = 0;
+    for (const id of ids) {
+      const rows = await getRows("visits", `id=eq.${id}`);
+      const v = rows[0]?.data;
+      if (!v || v.status !== "open") continue;
+      await dbUpsert("visits", id, {
+        ...v,
+        status: "resolved",
+        improvements: [v.improvements, note].filter(Boolean).join(" | "),
+        resolvedAt: new Date().toISOString(),
+        resolvedBy: manager.name,
+      });
+      count++;
+    }
+    return { message: count ? `Marked ${count} finding(s) resolved.` : "No matching open findings found.", finished: false };
+  }
+
+  if (block.name === "no_visit_today") {
+    await setMeta(from, { noVisitDate: today });
+    return { message: "Recorded: no visit today.", finished: true };
+  }
+
+  return { message: `Unknown tool ${block.name}`, finished: false };
+}
+
+export default async function handler(req, res) {
+  if (req.method === "GET") {
+    const mode = req.query["hub.mode"];
+    const token = req.query["hub.verify_token"];
+    const challenge = req.query["hub.challenge"];
+    if (mode === "subscribe" && token === VERIFY_TOKEN) return res.status(200).send(challenge);
+    return res.status(403).end();
+  }
+
+  if (req.method !== "POST") return res.status(405).end();
+
+  const message = req.body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0];
+  if (!message || message.type !== "text") return res.status(200).end();
+
+  const from = message.from;
+  const manager = getManagers().find((m) => m.number === from);
+  if (!manager) {
+    console.log("Ignoring message from a number that is not a configured manager");
     return res.status(200).end();
   }
 
-  // Check if Claude wants to save a visit
-  const saveMatch = assistantText.match(/SAVE_VISIT:(\{.*\})/);
-  if (saveMatch) {
-    try {
-      const visitData = JSON.parse(saveMatch[1]);
-      await saveVisit(from, visitData);
-      await clearConversation(from);
-      // Send the message without the JSON line
-      const cleanMsg = assistantText.replace(/SAVE_VISIT:\{.*\}/, "").trim();
-      await sendWhatsAppMessage(from, cleanMsg || "✅ Visit logged! See you tomorrow.");
-    } catch (e) {
-      await sendWhatsAppMessage(from, "✅ Visit logged! Thanks.");
-      await clearConversation(from);
+  try {
+    const today = baliToday();
+    const meta = await getMeta(from);
+    if (meta.lastMsgId === message.id) return res.status(200).end();
+    await setMeta(from, { lastMsgId: message.id, lastInboundDate: today }, meta);
+
+    const [convRows, open] = await Promise.all([
+      getRows("wa_conversations", `id=eq.${from}`),
+      getOpenFindings(),
+    ]);
+    let state = convRows[0]?.data;
+    if (!state || state.date !== today || !Array.isArray(state.messages)) state = { date: today, messages: [] };
+    state.messages.push({ role: "user", content: message.text.body.trim() });
+
+    const system = buildSystem(manager.name, today, open);
+    const ctx = { manager, from, today };
+    let reply = "";
+    let finished = false;
+
+    for (let turn = 0; turn < MAX_TURNS; turn++) {
+      const data = await callClaude(system, state.messages);
+      state.messages.push({ role: "assistant", content: data.content });
+
+      const toolUses = data.content.filter((b) => b.type === "tool_use");
+      const text = data.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+      if (!toolUses.length) {
+        reply = text;
+        break;
+      }
+
+      const results = [];
+      for (const block of toolUses) {
+        const out = await runTool(block, ctx);
+        if (out.finished) finished = true;
+        results.push({ type: "tool_result", tool_use_id: block.id, content: out.message });
+      }
+      state.messages.push({ role: "user", content: results });
     }
-  } else {
-    state.messages.push({ role: "assistant", content: assistantText });
-    await saveConversationState(from, state);
-    await sendWhatsAppMessage(from, assistantText);
+
+    if (!reply) reply = finished ? "Logged, thank you!" : "Sorry, I lost track of that. Could you send it again?";
+
+    if (finished) await dbDelete("wa_conversations", from);
+    else await dbUpsert("wa_conversations", from, state);
+
+    await sendText(from, reply);
+  } catch (e) {
+    console.error(e);
+    await sendText(from, "Sorry, something went wrong on my side. Please send that again in a minute.");
   }
 
-  res.status(200).json({ status: "ok" });
+  return res.status(200).json({ status: "ok" });
 }

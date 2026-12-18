@@ -1,8 +1,10 @@
 {
+  "functions": {
+    "api/whatsapp-webhook.js": { "maxDuration": 60 }
+  },
   "crons": [
-    {
-      "path": "/api/whatsapp-cron",
-      "schedule": "0 10 * * *"
-    }
+    { "path": "/api/whatsapp-cron", "schedule": "0 10 * * *" },
+    { "path": "/api/whatsapp-followup", "schedule": "0 12 * * *" },
+    { "path": "/api/whatsapp-weekly", "schedule": "0 1 * * 1" }
   ]
 }
