@@ -166,7 +166,7 @@ export async function createTodoFor(visit, issue, assignedBy) {
   const text = own
     ? `[Visit] Follow up from your ${visit.restaurant} visit on ${fmtDay(visit.visitDate)}: ${issue.text}`
     : `[Visit] ${assignedBy} assigned this to you from their ${visit.restaurant} visit on ${fmtDay(visit.visitDate)} and asked you to fix: ${issue.text}`;
-  await dbUpsert("todos", id, { id, assignee: issue.assignee, text, done: false, doneAt: "", due: daysAgo(-2), recurring: "", bigRock: false });
+  await dbUpsert("todos", id, { id, assignee: issue.assignee, text, done: false, doneAt: "", due: daysAgo(-2), recurring: "", bigRock: false, visitId: visit.id, issueId: issue.id });
   return id;
 }
 

@@ -316,6 +316,7 @@ function todoEl(t){
     t.done=e.target.checked;
     t.doneAt=t.done?new Date().toISOString():"";
     save(t.id);
+    syncIssue(t);
   };
   d.querySelector('.ed').onclick=()=>openEditor(t);
   d.querySelector('.x').onclick=()=>{
@@ -379,6 +380,30 @@ async function pushBack(id){
   t.done=false;t.doneAt="";
   t.created=new Date().toISOString();
   save(t.id);await flush();render();
+  syncIssue(t);
+}
+// Tasks created from restaurant visits carry visitId/issueId: keep that issue in step with the task.
+async function syncIssue(t){
+  if(!t.visitId||!t.issueId)return;
+  try{
+    const r=await sb.from("visits").select("data").eq("id",t.visitId).maybeSingle();
+    const v=r.data&&r.data.data;
+    if(!v||!Array.isArray(v.issues))return;
+    const NOTE="Completed from to-do list",now=new Date().toISOString();
+    let changed=false;
+    const issues=v.issues.map(i=>{
+      if(i.id!==t.issueId)return i;
+      if(t.done&&i.status==="open"){changed=true;return{...i,status:"resolved",resolvedAt:now,resolvedBy:t.assignee,note:NOTE}}
+      if(!t.done&&i.status==="resolved"&&i.note===NOTE){changed=true;return{...i,status:"open",resolvedAt:null,resolvedBy:null,note:""}}
+      return i;
+    });
+    if(!changed)return;
+    const open=issues.some(i=>i.status==="open"),wasOpen=v.status==="open";
+    await sb.from("visits").upsert({id:t.visitId,data:{...v,issues,
+      status:open?"open":"resolved",
+      resolvedAt:open?null:(wasOpen||!v.resolvedAt?now:v.resolvedAt),
+      resolvedBy:open?null:(wasOpen||!v.resolvedBy?t.assignee:v.resolvedBy)}});
+  }catch(e){console.error("issue sync failed",e)}
 }
 window.saveEdit=saveEdit;window.pushBack=pushBack;
 

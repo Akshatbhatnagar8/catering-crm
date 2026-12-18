@@ -59,6 +59,7 @@ main{max-width:1180px;margin:0 auto;padding:16px 20px 40px}
 .tbl-btn{padding:3px 10px;font-size:11px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--muted)}
 .span-4{grid-column:span 4}.span-5{grid-column:span 5}.span-6{grid-column:span 6}.span-7{grid-column:span 7}.span-8{grid-column:span 8}.span-12{grid-column:span 12}
 .card.top-align{align-self:start}
+.of-actions{display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
 .tag.type{background:#ebe9e2;color:#444;font-weight:600;margin-right:2px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
 .sub-h{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);font-weight:700;margin-bottom:6px}
@@ -413,6 +414,51 @@ function openResolve(v,issue){
   modal.classList.add("show");note.focus();
 }
 
+function openAssign(v,issue){
+  const names=[...new Set([...PEOPLE,...all.flatMap(mgrsOf)])];
+  const saved=(()=>{try{return localStorage.getItem("chowk_dash_user")||""}catch(e){return ""}})();
+  const to=h("select",{id:"asTo"},h("option",{value:""},"Unassigned"),names.map(n=>h("option",{value:n,selected:n===issue.assignee},n)));
+  const by=h("select",{id:"asBy"},h("option",{value:""},"Select…"),names.map(n=>h("option",{value:n,selected:n===saved},n)));
+  const err=h("div",{class:"err"});
+  const save=h("button",{class:"btn primary",type:"button"},"Save");
+  save.addEventListener("click",async()=>{
+    if(to.value&&!by.value){err.textContent="Choose who is assigning it.";return}
+    save.disabled=true;err.textContent="";
+    try{localStorage.setItem("chowk_dash_user",by.value)}catch(e){}
+    const todoId=`vi_${issue.id}`;
+    const issues=v.issues.map(x=>x.id===issue.id?{...x,assignee:to.value,todoId:to.value?todoId:null}:x);
+    const v2=withIssues(v,issues,by.value);
+    const r=await sb.from("visits").upsert({id:v.id,data:v2});
+    if(r.error){err.textContent=`Couldn't save: ${r.error.message}`;save.disabled=false;return}
+    if(to.value){
+      const logger=mgrsOf(v);
+      const from=logger.includes(by.value)?`their ${v.restaurant} visit on ${fmt(v.visitDate)}`:`${logger.join(" & ")||"a"}'s ${v.restaurant} visit on ${fmt(v.visitDate)}`;
+      const text=by.value===to.value
+        ?`[Visit] Follow up from ${logger.includes(by.value)?"your":`${logger.join(" & ")}'s`} ${v.restaurant} visit on ${fmt(v.visitDate)}: ${issue.text}`
+        :`[Visit] ${by.value} assigned this to you from ${from} and asked you to fix: ${issue.text}`;
+      const old=await sb.from("todos").select("data").eq("id",todoId).maybeSingle();
+      const prev=(old.data&&old.data.data)||{};
+      const reassigned=prev.assignee&&prev.assignee!==to.value;
+      await sb.from("todos").upsert({id:todoId,data:{recurring:"",bigRock:false,...prev,id:todoId,assignee:to.value,text,
+        done:reassigned?false:(prev.done||false),doneAt:reassigned?"":(prev.doneAt||""),
+        due:prev.due||addDays(baliToday(),2),visitId:v.id,issueId:issue.id}});
+    }else if(issue.todoId){
+      await sb.from("todos").delete().eq("id",issue.todoId);
+    }
+    all=all.map(x=>x.id===v.id?v2:x);
+    closeModal();renderAll();
+  });
+  dialog.replaceChildren(
+    h("h3",{},"Assign issue"),
+    h("div",{class:"ctx"},`${v.restaurant} · logged ${fmtDay(v.visitDate)} by ${mgrsOf(v).join(" & ")}`,h("br"),h("strong",{},issue.text),
+      h("div",{},"The assignee gets a task on their to-do list. Ticking it off there resolves this issue.")),
+    h("label",{for:"asTo"},"Assign to"),to,
+    h("label",{for:"asBy"},"Assigned by"),by,err,
+    h("div",{class:"dlg-actions"},h("button",{class:"btn",type:"button",onclick:closeModal},"Cancel"),save)
+  );
+  modal.classList.add("show");
+}
+
 /* ---------- sections ---------- */
 function renderToday(){
   const today=baliToday();
@@ -530,7 +576,9 @@ function renderBody(){
     h("div",{class:"of-main"},
       h("div",{class:"of-text"},typeTag(x.i)," ",issueText(x.i)),
       h("div",{class:"of-meta"},`${x.i.type==="stock_out"?"Reported":"Logged"} by ${mgrsOf(x.v).join(" & ")} · ${x.v.restaurant} · ${fmtDay(x.v.visitDate)}`,assignMeta(x.i))),
-    h("button",{class:"btn sm",type:"button",onclick:()=>openResolve(x.v,x.i)},label));
+    h("div",{class:"of-actions"},
+      h("button",{class:"btn sm",type:"button",onclick:()=>openAssign(x.v,x.i)},x.i.assignee?"Reassign":"Assign"),
+      h("button",{class:"btn sm",type:"button",onclick:()=>openResolve(x.v,x.i)},label)));
   const byAge=(a,b)=>a.v.visitDate.localeCompare(b.v.visitDate);
 
   /* open issues board (stock-outs live in their own section) */
