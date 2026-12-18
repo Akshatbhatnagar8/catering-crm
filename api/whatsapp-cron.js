@@ -18,7 +18,7 @@ export default async function handler(req, res) {
       continue;
     }
 
-    const text = `Hi ${manager.name}, did you visit any of The Chowk restaurants today? Reply here and I'll help you log it, or reply "no visit" if you didn't go.`;
+    const text = `Hey ${manager.name}! Chowky here 🥟 Did you drop by any Chowk outlet today? Tell me where and I'll log it, or just say "no visit".`;
     const result = await sendProactive(manager.number, "WHATSAPP_TEMPLATE_NAME", [manager.name], text);
     await setMeta(manager.number, { nudgedDate: today }, meta);
     results.push({ manager: manager.name, result });

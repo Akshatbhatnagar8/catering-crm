@@ -20,7 +20,7 @@ export default async function handler(req, res) {
       continue;
     }
 
-    const text = `Hi ${manager.name}, a quick reminder to log today's restaurant visit. Reply here to start, or reply "no visit" if you didn't go.`;
+    const text = `Psst ${manager.name}, Chowky again 🥟 Today's visit is still not logged. Reply here to start, or say "no visit" if you didn't go.`;
     const result = await sendProactive(manager.number, "WHATSAPP_FOLLOWUP_TEMPLATE_NAME", [manager.name], text);
     await setMeta(manager.number, { followedUpDate: today }, meta);
     results.push({ manager: manager.name, result });
