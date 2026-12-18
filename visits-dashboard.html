@@ -429,27 +429,46 @@ function openResolve(v,issue){
   modal.classList.add("show");(stock?who:note).focus();
 }
 
-function openDelete(v,issue){
+function openDismiss(v,issue){
+  const names=[...new Set([...PEOPLE,...all.flatMap(mgrsOf)])];
+  const saved=(()=>{try{return localStorage.getItem("chowk_dash_user")||""}catch(e){return ""}})();
+  const by=h("select",{id:"dmBy"},h("option",{value:""},"Select…"),names.map(n=>h("option",{value:n,selected:n===saved},n)));
+  const why=h("textarea",{id:"dmWhy",placeholder:"e.g. Already fixed before the visit; logged by mistake"});
   const err=h("div",{class:"err"});
-  const del=h("button",{class:"btn danger",type:"button"},"Delete issue");
-  del.addEventListener("click",async()=>{
-    del.disabled=true;err.textContent="";
+  const go=h("button",{class:"btn danger",type:"button"},"Dismiss as false");
+  go.addEventListener("click",async()=>{
+    if(!by.value){err.textContent="Choose who is dismissing it.";return}
+    go.disabled=true;err.textContent="";
+    try{localStorage.setItem("chowk_dash_user",by.value)}catch(e){}
+    const gone={...issue,status:"dismissed",dismissedAt:new Date().toISOString(),dismissedBy:by.value,dismissReason:why.value.trim(),todoId:null};
     const issues=v.issues.filter(x=>x.id!==issue.id);
-    const v2=withIssues(v,issues,null);
+    const v2={...withIssues(v,issues,null),dismissed:[...(v.dismissed||[]),gone]};
     const{error}=await sb.from("visits").upsert({id:v.id,data:v2});
-    if(error){err.textContent=`Couldn't delete: ${error.message}`;del.disabled=false;return}
+    if(error){err.textContent=`Couldn't save: ${error.message}`;go.disabled=false;return}
     if(issue.todoId)await sb.from("todos").delete().eq("id",issue.todoId);
     all=all.map(x=>x.id===v.id?v2:x);
     closeModal();renderAll();
   });
   dialog.replaceChildren(
-    h("h3",{},"Delete this issue?"),
+    h("h3",{},"Dismiss as false?"),
     h("div",{class:"ctx"},`${v.restaurant} · logged ${fmtDay(v.visitDate)} by ${mgrsOf(v).join(" & ")}`,h("br"),h("strong",{},issue.text),
-      h("div",{},"Use this for issues raised by mistake. It is removed from every count and chart"+(issue.todoId?`, and ${issue.assignee||"the assignee"}'s to-do is deleted`:"")+". The visit itself stays. This can't be undone.")),
-    err,
-    h("div",{class:"dlg-actions"},h("button",{class:"btn",type:"button",onclick:closeModal},"Cancel"),del)
+      h("div",{},"For issues raised by mistake. It is taken out of every count and chart"+(issue.todoId?`, and ${issue.assignee||"the assignee"}'s to-do is deleted`:"")+". It stays listed under Dismissed as false, where it can be restored.")),
+    h("label",{for:"dmBy"},"Dismissed by"),by,
+    h("label",{for:"dmWhy"},"Reason (optional)"),why,err,
+    h("div",{class:"dlg-actions"},h("button",{class:"btn",type:"button",onclick:closeModal},"Cancel"),go)
   );
   modal.classList.add("show");
+}
+
+async function restoreDismissed(v,issue){
+  const{status,dismissedAt,dismissedBy,dismissReason,...rest}=issue;
+  const back={...rest,status:"open",resolvedAt:null,resolvedBy:null};
+  const issues=[...v.issues,back];
+  const v2={...withIssues(v,issues,null),dismissed:(v.dismissed||[]).filter(x=>x.id!==issue.id)};
+  const{error}=await sb.from("visits").upsert({id:v.id,data:v2});
+  if(error){alert(`Couldn't restore: ${error.message}`);return}
+  all=all.map(x=>x.id===v.id?v2:x);
+  renderAll();
 }
 
 function openAssign(v,issue){
@@ -653,7 +672,7 @@ function renderBody(){
     h("div",{class:"of-actions"},
       h("button",{class:"btn sm",type:"button",onclick:()=>openAssign(x.v,x.i)},x.i.assignee?"Reassign":"Assign"),
       h("button",{class:"btn sm",type:"button",onclick:()=>openResolve(x.v,x.i)},label),
-      h("button",{class:"btn sm link",type:"button",title:"Delete an issue raised by mistake",onclick:()=>openDelete(x.v,x.i)},"Delete")));
+      h("button",{class:"btn sm link",type:"button",title:"Dismiss an issue raised by mistake",onclick:()=>openDismiss(x.v,x.i)},"Dismiss")));
   const byAge=(a,b)=>a.v.visitDate.localeCompare(b.v.visitDate);
 
   /* open issues board (stock-outs live in their own section) */
@@ -747,11 +766,20 @@ function renderBody(){
   })());
   const feedCard=card("span-12","Activity this week",`Visits, issues and fixes, ${fmt(wk)} to ${fmt(wkEnd)}${events.length>40?" (latest 40)":""}`,feed,null);
 
+  /* dismissed as false (kept as a trail, excluded from all counts) */
+  const dismissedList=all.flatMap(v=>(v.dismissed||[]).map(i=>({i,v}))).sort((a,b)=>(b.i.dismissedAt||"").localeCompare(a.i.dismissedAt||""));
+  const dismissedCard=dismissedList.length?card("span-12","Dismissed as false",`${dismissedList.length} issue${dismissedList.length===1?"":"s"} raised by mistake. Not counted anywhere.`,
+    h("div",{},dismissedList.slice(0,10).map(x=>h("div",{class:"of"},
+      h("div",{class:"of-main"},
+        h("div",{class:"of-text"},typeTag(x.i)," ",h("span",{},x.i.text)),
+        h("div",{class:"of-meta"},`Logged by ${mgrsOf(x.v).join(" & ")} · ${x.v.restaurant} · ${fmtDay(x.v.visitDate)} · Dismissed by ${x.i.dismissedBy||"?"}${x.i.dismissedAt?` on ${fmt(bali(x.i.dismissedAt))}`:""}${x.i.dismissReason?` · "${x.i.dismissReason}"`:""}`)),
+      h("div",{class:"of-actions"},h("button",{class:"btn sm",type:"button",onclick:()=>restoreDismissed(x.v,x.i)},"Restore"))))),null):null;
+
   /* coverage heatmap */
   const heat=heatmap(scoped,today,wk);
   const heatCard=card("span-12","Outlet coverage","Visits per outlet per week, latest 12 weeks",heat.el,heat.table);
 
-  document.getElementById("body").replaceChildren(kpis,h("div",{class:"grid"},trackerCard,trendCard,rrCard,scoreCard,boardCard,repeatCard,stockCard,feedCard,heatCard));
+  document.getElementById("body").replaceChildren(kpis,h("div",{class:"grid"},trackerCard,trendCard,rrCard,scoreCard,boardCard,repeatCard,stockCard,feedCard,dismissedCard,heatCard));
 }
 
 function renderAll(){renderFilters();renderBody();hideTip()}

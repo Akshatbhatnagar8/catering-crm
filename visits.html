@@ -642,6 +642,7 @@ async function saveForm(existing){
     createdAt:existing?.createdAt||new Date().toISOString(),
     resolvedAt:existing?.resolvedAt||null,
     resolvedBy:existing?.resolvedBy||null,
+    ...(existing?.dismissed?{dismissed:existing.dismissed}:{}),
   };
   if(Array.isArray(existing?.issues)){
     // keep per-issue data (type, assignee, status) in step with the edited text
