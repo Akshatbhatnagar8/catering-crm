@@ -93,7 +93,7 @@ export async function setMeta(number, patch, base) {
 }
 
 export function getManagers() {
-  return [1, 2, 3]
+  return [1, 2, 3, 4, 5, 6]
     .map((i) => ({
       number: (process.env[`MANAGER_${i}_NUMBER`] || "").replace(/\D/g, ""),
       name: process.env[`MANAGER_${i}_NAME`] || "Manager",
