@@ -99,6 +99,21 @@ const TOOLS = [
     input_schema: { type: "object", properties: {} },
   },
   {
+    name: "add_todo",
+    description:
+      "Add a task to someone's to-do list. Use when the person asks you to add a task, reminder or to-do, for themselves or for someone else. This does not need a visit. Do not use it for problems found during a visit (those are issues).",
+    input_schema: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "The task, short and clear, e.g. 'Get the Ubud AC serviced'" },
+        assignee: { type: "string", enum: PEOPLE, description: "Who must do it. Leave out if the person means themselves." },
+        due: { type: "string", description: "Due date as YYYY-MM-DD, only if they gave one (work out dates from today's date)." },
+        priority: { type: "string", enum: ["high", "med", "low"], description: "Only if they said how urgent it is" },
+      },
+      required: ["text"],
+    },
+  },
+  {
     name: "no_visit_today",
     description: "Record that the manager did not visit any outlet today, so no more reminders go out today.",
     input_schema: { type: "object", properties: {} },
@@ -123,7 +138,9 @@ If this is the start of the conversation, greet the manager by name and introduc
 
 Tone: playful and light in the opening (a friendly greeting, a little humour, maybe one emoji such as a samosa or wave). The moment the manager starts reporting problems, switch to serious and precise: no jokes, no emojis, calm and clear, and treat every issue as important (confirm exactly what, where and how bad). Return to a short, warm thank-you only after everything is saved. Ask one question at a time, and never re-ask something the manager already told you.
 
-Flow:
+Tasks: if the person wants a task, reminder or to-do added (for themselves or for someone else, with or without a visit), call add_todo right away and confirm in one short line; do not start the visit flow for that. Nobody is notified; it just appears on the assignee's to-do list.
+
+Flow (only when they are reporting a visit):
 1. Ask which outlet(s) they visited today. If they did not visit anywhere, call no_visit_today and say a brief goodbye.
 2. Once you know an outlet, check OPEN ISSUES below for that outlet. If there are any, mention up to 3 briefly and ask whether they have been fixed. For each one the manager clearly confirms as fixed, call resolve_findings with the exact issue ids and a short note. Do not mark anything resolved on a vague answer.
 3. Ask what they observed today (food, service, cleanliness, staff, maintenance, stock).
@@ -269,6 +286,19 @@ async function runTool(block, ctx) {
       message: "The full weekly review was just sent as separate messages. Do not repeat it. Reply with one short, serious line asking whether they want to assign or follow up on anything.",
       finished: false,
     };
+  }
+
+  if (block.name === "add_todo") {
+    const text = String(block.input?.text || "").trim();
+    if (!text) return { message: "ERROR: no task text given. Nothing was added.", finished: false };
+    const assignee = PEOPLE.includes(block.input?.assignee) ? block.input.assignee : manager.name;
+    if (!PEOPLE.includes(assignee)) return { message: `ERROR: ${assignee} is not on the to-do list. Nothing was added.`, finished: false };
+    const due = /^\d{4}-\d{2}-\d{2}$/.test(block.input?.due || "") ? block.input.due : "";
+    const priority = ["high", "med", "low"].includes(block.input?.priority) ? block.input.priority : "med";
+    const id = `wa_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const full = assignee === manager.name ? text : `${text} (from ${manager.name})`;
+    await dbUpsert("todos", id, { id, assignee, text: full, done: false, doneAt: "", priority, category: "Other", recurring: "", due, bigRock: false, created: new Date().toISOString() });
+    return { message: `Added to ${assignee}'s to-do list${due ? `, due ${due}` : ""}. Confirm in one short line. Do not say anyone was notified.`, finished: false };
   }
 
   if (block.name === "no_visit_today") {
