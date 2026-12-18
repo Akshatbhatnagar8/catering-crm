@@ -138,6 +138,17 @@ OPEN FINDINGS (earlier visits not yet resolved):
 ${openBlock}`;
 }
 
+// Thinking blocks are bound to the prompt/tools they were made with; drop them from history.
+function stripThinking(messages) {
+  return messages
+    .map((m) =>
+      m.role === "assistant" && Array.isArray(m.content)
+        ? { ...m, content: m.content.filter((b) => b.type !== "thinking" && b.type !== "redacted_thinking") }
+        : m
+    )
+    .filter((m) => !(Array.isArray(m.content) && m.content.length === 0));
+}
+
 async function callClaude(system, messages) {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -146,7 +157,7 @@ async function callClaude(system, messages) {
       "anthropic-version": "2023-06-01",
       "content-type": "application/json",
     },
-    body: JSON.stringify({ model: MODEL, max_tokens: 1500, system, tools: TOOLS, messages }),
+    body: JSON.stringify({ model: MODEL, max_tokens: 1500, system, tools: TOOLS, messages: stripThinking(messages) }),
   });
   const data = await res.json();
   if (!data.content) throw new Error(`Claude error: ${JSON.stringify(data)}`);
@@ -292,7 +303,7 @@ export default async function handler(req, res) {
 
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       const data = await callClaude(system, state.messages);
-      state.messages.push({ role: "assistant", content: data.content });
+      state.messages.push({ role: "assistant", content: data.content.filter((b) => b.type !== "thinking" && b.type !== "redacted_thinking") });
 
       const toolUses = data.content.filter((b) => b.type === "tool_use");
       const text = data.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
