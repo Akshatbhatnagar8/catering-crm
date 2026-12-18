@@ -22,6 +22,15 @@ button{font-family:inherit;cursor:pointer}
 .btn{background:#fff;color:var(--ink);border:1px solid var(--border);padding:7px 14px;border-radius:6px;font-size:13px;display:inline-block}
 .btn:hover{border-color:#bdb8aa}
 .btn.sm{padding:4px 10px;font-size:12px}
+.loc{display:flex;flex-direction:column;gap:2px}
+.loc-row{display:grid;grid-template-columns:90px minmax(60px,1fr) 28px;grid-template-areas:"name bar n" ". meta meta";align-items:center;column-gap:12px;padding:9px 0;border-bottom:1px solid var(--border)}
+.loc-row:last-child{border-bottom:0}
+.loc-name{grid-area:name;font-weight:600;font-size:14px}
+.loc-bar{grid-area:bar;height:10px;background:var(--seq-0);border-radius:2px;overflow:hidden}
+.loc-bar i{display:block;height:100%;background:var(--s1);border-radius:0 4px 4px 0}
+.loc-n{grid-area:n;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.loc-meta{grid-area:meta;font-size:12px;margin-top:3px;color:var(--ink)}
+.loc-meta .muted{color:var(--muted)}.loc-meta .stale{color:var(--amber);font-weight:600}
 .btn.danger{background:#b3261e;color:#fff;border-color:#b3261e}
 .btn.link{border-color:transparent;background:none;color:var(--muted,#7a7566)}
 .btn.link:hover{color:#b3261e;border-color:transparent}
@@ -660,6 +669,34 @@ function renderBody(){
       return vs.length?[...new Set(vs.map(v=>v.restaurant))].join(" + "):(d>today?"":statusText(m,d));
     })])});
 
+  /* visits by location (all outlets for the selected week, manager filter applies) */
+  const locBase=all.filter(v=>state.mgr==="All"||mgrsOf(v).includes(state.mgr));
+  const locRows=OUTLETS.map(o=>{
+    const vs=locBase.filter(v=>v.restaurant===o&&between(v.visitDate,wk,wkEnd));
+    const pv=locBase.filter(v=>v.restaurant===o&&between(v.visitDate,pWk,pEnd)).length;
+    const all_=locBase.filter(v=>v.restaurant===o);
+    const last=all_.map(v=>v.visitDate).sort().pop();
+    const issues=vs.flatMap(v=>v.issues);
+    return{o,n:vs.length,pv,by:[...new Set(vs.flatMap(mgrsOf))],raised:issues.length,openNow:all_.flatMap(v=>v.issues).filter(i=>i.status==="open").length,last};
+  });
+  const locMax=Math.max(1,...locRows.map(r=>r.n));
+  const locEl=h("div",{class:"loc"},locRows.map(r=>{
+    const ago=r.last?daysBetween(r.last,today):null;
+    const stale=ago===null||ago>7;
+    const row=h("div",{class:"loc-row"},
+      h("div",{class:"loc-name"},r.o),
+      h("div",{class:"loc-bar"},h("i",{style:`width:${r.n?Math.max(4,r.n/locMax*100):0}%`})),
+      h("div",{class:"loc-n"},String(r.n)),
+      h("div",{class:"loc-meta"},
+        r.n?h("span",{},`${r.by.join(", ")} · ${r.raised} issue${r.raised===1?"":"s"}`):h("span",{class:"muted"},"No visits this week"),
+        h("span",{class:"muted"},` · ${r.openNow} open now · last visit `),
+        h("span",{class:stale?"stale":"muted"},(stale?"⚠ ":"")+(ago===null?"never":ago===0?"today":`${ago}d ago`))));
+    bindTip(row,`${r.o} · week of ${fmt(wk)}`,[{color:"var(--s1)",value:r.n,label:r.n===1?"visit":"visits"},{value:r.pv,label:"last week"}]);
+    return row;
+  }));
+  const locCard=card("span-12","Visits by location",`Visits per outlet, ${fmt(wk)} to ${fmt(wkEnd)}`,locEl,
+    {head:["Outlet","Visits","Last week","Visited by","Issues raised","Open now","Last visit"],rows:locRows.map(r=>[r.o,r.n,r.pv,r.by.join(", ")||"–",r.raised,r.openNow,r.last?fmtDay(r.last):"never"])});
+
   /* shared row renderers */
   const typeTag=i=>h("span",{class:"tag type"},TYPE_LABEL[i.type]||"Other");
   const issueText=i=>i.type==="food"?sevPill({item:i.item,issue:i.issue,severity:i.severity}):h("span",{},i.text);
@@ -779,7 +816,7 @@ function renderBody(){
   const heat=heatmap(scoped,today,wk);
   const heatCard=card("span-12","Outlet coverage","Visits per outlet per week, latest 12 weeks",heat.el,heat.table);
 
-  document.getElementById("body").replaceChildren(kpis,h("div",{class:"grid"},trackerCard,trendCard,rrCard,scoreCard,boardCard,repeatCard,stockCard,feedCard,dismissedCard,heatCard));
+  document.getElementById("body").replaceChildren(kpis,h("div",{class:"grid"},trackerCard,locCard,trendCard,rrCard,scoreCard,boardCard,repeatCard,stockCard,feedCard,dismissedCard,heatCard));
 }
 
 function renderAll(){renderFilters();renderBody();hideTip()}
