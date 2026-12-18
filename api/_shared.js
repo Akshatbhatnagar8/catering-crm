@@ -103,12 +103,87 @@ export function getManagers() {
 
 export const mgrsOf = (v) => (Array.isArray(v.visitedBy) ? v.visitedBy : [v.visitedBy].filter(Boolean));
 
+/* ---------- per-issue model ----------
+   A visit keeps `issues: [{id,type,text,item?,issue?,severity?,status,assignee,todoId,
+   resolvedAt,resolvedBy,note}]`. `findings`, `foodIssues` and `status` are kept in sync
+   so visits.html keeps working. Older visits without `issues` are derived on read. */
+export const PEOPLE = ["Pawan","Pooja","Arunabh","Akshat","Anahita","Mei","Bertha","Yuli","Vicky","Komang","Elva","Intan","Kartika"];
+export const ISSUE_TYPES = ["food", "stock_out", "maintenance", "service", "cleanliness", "other"];
+
+export function normalizeIssues(v) {
+  if (Array.isArray(v.issues)) return v.issues;
+  const base = { status: v.status === "resolved" ? "resolved" : "open", assignee: "", resolvedAt: v.resolvedAt || null, resolvedBy: v.resolvedBy || null, note: "" };
+  const out = [];
+  (v.findings || "").split(/;\s*/).map((x) => x.trim()).filter(Boolean)
+    .forEach((text, i) => out.push({ ...base, id: `${v.id}_L${i}`, type: "other", text }));
+  (v.foodIssues || []).forEach((f, i) =>
+    out.push({ ...base, id: `${v.id}_F${i}`, type: "food", item: f.item, issue: f.issue, severity: f.severity || "minor", text: `${f.item}: ${f.issue}` }));
+  return out;
+}
+
+export function makeIssue(raw) {
+  const type = ISSUE_TYPES.includes(raw.type) ? raw.type : "other";
+  const item = type === "food" || type === "stock_out" ? canonicalFood(String(raw.item || "").trim()) : "";
+  let text = String(raw.text || "").trim();
+  if (type === "food") text = `${item}: ${String(raw.issue || "").trim() || "issue"}`;
+  if (type === "stock_out" && !text) text = `${item} out of stock`;
+  const issue = {
+    id: `i_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    type,
+    text,
+    status: "open",
+    assignee: PEOPLE.includes(raw.assignee) ? raw.assignee : "",
+    todoId: null, resolvedAt: null, resolvedBy: null, note: "",
+  };
+  if (item) issue.item = item;
+  if (type === "food") {
+    issue.issue = String(raw.issue || "").trim();
+    issue.severity = ["minor", "major", "critical"].includes(raw.severity) ? raw.severity : "minor";
+  }
+  return text ? issue : null;
+}
+
+export function withIssues(v, issues, by) {
+  const open = issues.some((i) => i.status === "open");
+  const wasOpen = v.status === "open";
+  const now = new Date().toISOString();
+  return {
+    ...v,
+    issues,
+    findings: issues.filter((i) => i.type !== "food").map((i) => i.text).join("; "),
+    foodIssues: issues.filter((i) => i.type === "food").map((i) => ({ item: i.item, issue: i.issue, severity: i.severity })),
+    status: open ? "open" : "resolved",
+    resolvedAt: open ? null : wasOpen || !v.resolvedAt ? now : v.resolvedAt,
+    resolvedBy: open ? null : wasOpen || !v.resolvedBy ? by || v.resolvedBy || null : v.resolvedBy,
+  };
+}
+
+const fmtDay = (d) => `${+d.slice(8)} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][+d.slice(5, 7) - 1]}`;
+
+export async function createTodoFor(visit, issue, assignedBy) {
+  const id = `vi_${issue.id}`;
+  const own = issue.assignee === assignedBy;
+  const text = own
+    ? `[Visit] Follow up from your ${visit.restaurant} visit on ${fmtDay(visit.visitDate)}: ${issue.text}`
+    : `[Visit] ${assignedBy} assigned this to you from their ${visit.restaurant} visit on ${fmtDay(visit.visitDate)} and asked you to fix: ${issue.text}`;
+  await dbUpsert("todos", id, { id, assignee: issue.assignee, text, done: false, doneAt: "", due: daysAgo(-2), recurring: "", bigRock: false });
+  return id;
+}
+
+export async function completeTodo(todoId) {
+  if (!todoId) return;
+  const rows = await getRows("todos", `id=eq.${todoId}`);
+  const t = rows[0]?.data;
+  if (t && !t.done) await dbUpsert("todos", todoId, { ...t, done: true, doneAt: new Date().toISOString() });
+}
+
 export async function getOpenFindings({ days = 60, limit = 25 } = {}) {
   const cutoff = daysAgo(days);
   const rows = await getRows("visits", "data->>status=eq.open");
   return rows
     .map((r) => ({ ...r.data, id: r.id }))
-    .filter((v) => (v.findings && v.findings.trim()) || (v.foodIssues && v.foodIssues.length))
+    .map((v) => ({ ...v, issues: normalizeIssues({ ...v }) }))
+    .filter((v) => v.issues.some((i) => i.status === "open"))
     .filter((v) => (v.visitDate || "") >= cutoff)
     .sort((a, b) => (b.visitDate || "").localeCompare(a.visitDate || ""))
     .slice(0, limit);

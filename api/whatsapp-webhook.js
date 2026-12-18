@@ -11,6 +11,13 @@ import {
   getManagers,
   getOpenFindings,
   visitsSince,
+  PEOPLE,
+  ISSUE_TYPES,
+  normalizeIssues,
+  makeIssue,
+  withIssues,
+  createTodoFor,
+  completeTodo,
   sendText,
 } from "./_shared.js";
 
@@ -19,11 +26,24 @@ const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
 const MODEL = "claude-haiku-5-5";
 const MAX_TURNS = 5;
 
+const ISSUE_SCHEMA = {
+  type: "object",
+  properties: {
+    type: { type: "string", enum: ISSUE_TYPES, description: "food = dish quality; stock_out = something ran out; maintenance, service, cleanliness, other" },
+    text: { type: "string", description: "One short problem phrase, e.g. 'Marketing board outside broken'. For stock_out/food it may be empty." },
+    item: { type: "string", description: "Dish or product name (food and stock_out only)" },
+    issue: { type: "string", description: "What was wrong with the dish (food only)" },
+    severity: { type: "string", enum: ["minor", "major", "critical"], description: "food only" },
+    assignee: { type: "string", enum: PEOPLE, description: "Only if the manager named who must fix it. Leave out otherwise." },
+  },
+  required: ["type"],
+};
+
 const TOOLS = [
   {
     name: "save_visit",
     description:
-      "Save the finished visit log, one entry per outlet visited. Call once you have the outlet(s), what was observed, any food issues (may be empty) and the actions taken. Use an empty string for findings when there was nothing to report.",
+      "Save the finished visit log, one entry per outlet visited. Every separate problem is its own entry in issues. issues may be empty when nothing was wrong.",
     input_schema: {
       type: "object",
       properties: {
@@ -33,22 +53,10 @@ const TOOLS = [
             type: "object",
             properties: {
               restaurant: { type: "string", enum: RESTAURANTS },
-              findings: { type: "string" },
-              foodIssues: {
-                type: "array",
-                items: {
-                  type: "object",
-                  properties: {
-                    item: { type: "string" },
-                    issue: { type: "string" },
-                    severity: { type: "string", enum: ["minor", "major", "critical"] },
-                  },
-                  required: ["item", "issue", "severity"],
-                },
-              },
-              improvements: { type: "string" },
+              issues: { type: "array", items: ISSUE_SCHEMA },
+              improvements: { type: "string", description: "Actions the manager took or instructed" },
             },
-            required: ["restaurant", "findings", "foodIssues", "improvements"],
+            required: ["restaurant", "issues", "improvements"],
           },
         },
       },
@@ -58,36 +66,29 @@ const TOOLS = [
   {
     name: "resolve_findings",
     description:
-      "Mark earlier open findings as resolved. Only call when the manager clearly confirms they were fixed. Use the exact ids from the OPEN FINDINGS list.",
+      "Mark earlier open issues as resolved. Only call when the manager clearly confirms they were fixed. Use the exact issue ids from the OPEN ISSUES list.",
     input_schema: {
       type: "object",
       properties: {
-        visit_ids: { type: "array", items: { type: "string" } },
+        issue_ids: { type: "array", items: { type: "string" } },
         note: { type: "string", description: "Short note on what was done to fix it" },
       },
-      required: ["visit_ids", "note"],
+      required: ["issue_ids", "note"],
     },
   },
   {
     name: "update_visit",
     description:
-      "Add extra observations to a visit already logged TODAY by this manager (see LOGGED TODAY). Use when the manager mentions something more after the visit was saved. Appends; never replaces.",
+      "Add extra issues or actions to a visit already logged TODAY by this manager (see LOGGED TODAY). Use when the manager mentions something more after the visit was saved. Appends; never replaces.",
     input_schema: {
       type: "object",
       properties: {
-        visit_id: { type: "string" },
-        findings_add: { type: "string", description: "Extra observation to append" },
-        foodIssues_add: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: { item: { type: "string" }, issue: { type: "string" }, severity: { type: "string", enum: ["minor", "major", "critical"] } },
-            required: ["item", "issue", "severity"],
-          },
-        },
+        visit_id: { type: "string", description: "id from LOGGED TODAY (optional if restaurant is given)" },
+        restaurant: { type: "string", description: "Outlet name; use if unsure of the id" },
+        issues_add: { type: "array", items: ISSUE_SCHEMA },
         improvements_add: { type: "string", description: "Extra action taken" },
       },
-      required: ["visit_id"],
+      required: [],
     },
   },
   {
@@ -102,15 +103,12 @@ function buildSystem(name, today, open, mine = []) {
     .map(([cat, items]) => `${cat}: ${items.join(", ")}`)
     .join("\n");
 
-  const openBlock = open.length
-    ? open
-        .map((v) => {
-          const food = (v.foodIssues || []).map((f) => `${f.item} (${f.issue}, ${f.severity})`).join("; ");
-          const findings = (v.findings || "").slice(0, 160);
-          return `- id=${v.id} | ${v.restaurant} | ${v.visitDate} | ${[findings && `findings: ${findings}`, food && `food: ${food}`].filter(Boolean).join(" | ")}`;
-        })
-        .join("\n")
-    : "(none)";
+  const openLines = open.flatMap((v) =>
+    v.issues
+      .filter((i) => i.status === "open")
+      .map((i) => `- issue=${i.id} | ${v.restaurant} | ${v.visitDate} | ${i.type} | ${i.text.slice(0, 120)}${i.assignee ? ` | assigned: ${i.assignee}` : ""}`)
+  );
+  const openBlock = openLines.length ? openLines.slice(0, 30).join("\n") : "(none)";
 
   return `You are the visit-logging assistant for The Chowk, an Indian catering restaurant group in Bali with four outlets: ${RESTAURANTS.join(", ")}. You are chatting on WhatsApp with ${name}, one of the managers. Today is ${today}.
 
@@ -118,15 +116,15 @@ Keep every message short (under 3 sentences), warm and professional. Ask one que
 
 Flow:
 1. Ask which outlet(s) they visited today. If they did not visit anywhere, call no_visit_today and say a brief goodbye.
-2. Once you know an outlet, check OPEN FINDINGS below for that outlet. If there are any, mention up to 3 briefly and ask whether they have been fixed. For each one the manager clearly confirms as fixed, call resolve_findings with the exact ids and a short note. Do not mark anything resolved on a vague answer.
-3. Ask what they observed today (food, service, cleanliness, staff, maintenance).
-4. Ask about food quality issues: which dish, what was wrong, how serious (minor, major or critical). "None" is a valid answer.
+2. Once you know an outlet, check OPEN ISSUES below for that outlet. If there are any, mention up to 3 briefly and ask whether they have been fixed. For each one the manager clearly confirms as fixed, call resolve_findings with the exact issue ids and a short note. Do not mark anything resolved on a vague answer.
+3. Ask what they observed today (food, service, cleanliness, staff, maintenance, stock).
+4. For any dish problem, ask how serious it was (minor, major or critical) if not already said. "None" is a valid answer.
 5. Ask what action they took or instructed.
 6. Call save_visit with one entry per outlet, then confirm in one sentence.
 
-findings must list ONLY problems, each as a short separate phrase (e.g. "Marketing board outside broken"). Never record positives like "service was fine" or "everything else good" in findings.
+Issues: every separate problem is its own entry in issues, classified by type. Dish quality problems are type food (item, issue, severity). Things that ran out (beer, milk, ingredients) are type stock_out with the item name. Never record positives like "service was fine" as an issue. If the manager says someone specific should fix or handle an issue (a name from ${PEOPLE.join(", ")}), set that issue's assignee; otherwise leave assignee out. Never invent an assignee. After saving, you may say a task was added to someone's to-do list only if the tool result says so.
 
-"All good" or "nothing to report" is a valid visit: save it with empty findings, no food issues and empty improvements.
+"All good" or "nothing to report" is a valid visit: save it with an empty issues list and empty improvements.
 
 Dish names: when a dish matches one in this menu, use the exact menu name. Otherwise use the manager's own words.
 ${foodList}
@@ -134,9 +132,9 @@ ${foodList}
 LOGGED TODAY by ${name} (already saved):
 ${mine.length ? mine.map((v) => `- id=${v.id} | ${v.restaurant}`).join("\n") : "(none)"}
 
-If the manager adds something about an outlet listed under LOGGED TODAY (e.g. "actually I also noticed..."), do NOT restart the flow or re-ask the outlet or food questions. Ask at most one short clarifying question if essential (for a dish: how serious), then call update_visit with that id and confirm in one sentence. Only call save_visit for an outlet NOT already listed there.
+If the manager adds something about an outlet listed under LOGGED TODAY (e.g. "actually I also noticed..."), do NOT restart the flow or re-ask the outlet or food questions. Ask at most one short clarifying question if essential (for a dish: how serious), then call update_visit and confirm in one sentence. Only call save_visit for an outlet NOT already listed there.
 
-OPEN FINDINGS (earlier visits not yet resolved):
+OPEN ISSUES (earlier problems not yet resolved):
 ${openBlock}`;
 }
 
@@ -166,90 +164,90 @@ async function callClaude(system, messages) {
   return data;
 }
 
+async function addTodos(visit, issues, manager) {
+  const made = [];
+  for (const issue of issues) {
+    if (!issue.assignee) continue;
+    issue.todoId = await createTodoFor(visit, issue, manager.name);
+    made.push(issue.assignee);
+  }
+  return made;
+}
+
+const todoNote = (made) => (made.length ? ` To-do list tasks created for: ${[...new Set(made)].join(", ")}.` : "");
+
 async function runTool(block, ctx) {
   const { manager, from, today } = ctx;
   const input = block.input || {};
 
   if (block.name === "save_visit") {
     const saved = [];
+    const made = [];
     for (const v of input.visits || []) {
       if (!RESTAURANTS.includes(v.restaurant)) continue;
-      const foodIssues = (v.foodIssues || []).map((f) => ({
-        item: canonicalFood(f.item),
-        issue: f.issue,
-        severity: ["minor", "major", "critical"].includes(f.severity) ? f.severity : "minor",
-      }));
-      const findings = (v.findings || "").trim();
-      const clean = !findings && !foodIssues.length;
+      const issues = (v.issues || []).map(makeIssue).filter(Boolean);
       const now = new Date().toISOString();
       const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}_${v.restaurant.slice(0, 3).toLowerCase()}`;
-      await dbUpsert("visits", id, {
+      const base = {
         id,
         visitedBy: [manager.name],
         restaurant: v.restaurant,
         visitDate: today,
-        findings,
-        foodIssues,
         improvements: (v.improvements || "").trim(),
-        status: clean ? "resolved" : "open",
         createdAt: now,
-        resolvedAt: clean ? now : null,
-        resolvedBy: clean ? manager.name : null,
         source: "whatsapp",
-      });
+      };
+      made.push(...(await addTodos(base, issues, manager)));
+      await dbUpsert("visits", id, withIssues({ ...base, status: "open" }, issues, manager.name));
       saved.push(v.restaurant);
     }
     if (!saved.length) return { message: "Nothing saved: no valid outlet was given.", finished: false };
-    return { message: `Saved visits for ${saved.join(", ")}.`, finished: true };
+    return { message: `Saved visits for ${saved.join(", ")}.${todoNote(made)}`, finished: true };
   }
 
   if (block.name === "resolve_findings") {
-    const ids = (input.visit_ids || []).filter((i) => /^[\w-]+$/.test(i));
+    const want = new Set((input.issue_ids || []).map(String));
     const note = (input.note || "").trim();
     let count = 0;
-    for (const id of ids) {
-      const rows = await getRows("visits", `id=eq.${id}`);
+    for (const ov of ctx.open) {
+      if (!ov.issues.some((i) => want.has(i.id) && i.status === "open")) continue;
+      const rows = await getRows("visits", `id=eq.${ov.id}`);
       const v = rows[0]?.data;
-      if (!v || v.status !== "open") continue;
-      await dbUpsert("visits", id, {
-        ...v,
-        status: "resolved",
-        improvements: [v.improvements, note].filter(Boolean).join(" | "),
-        resolvedAt: new Date().toISOString(),
-        resolvedBy: manager.name,
+      if (!v) continue;
+      const now = new Date().toISOString();
+      const issues = normalizeIssues({ ...v, id: ov.id }).map((i) => {
+        if (!want.has(i.id) || i.status !== "open") return i;
+        count++;
+        return { ...i, status: "resolved", resolvedAt: now, resolvedBy: manager.name, note };
       });
-      count++;
+      for (const i of issues) if (want.has(i.id) && i.resolvedAt === now) await completeTodo(i.todoId);
+      await dbUpsert("visits", ov.id, withIssues({ ...v, id: ov.id }, issues, manager.name));
     }
-    return { message: count ? `Marked ${count} finding(s) resolved.` : "No matching open findings found.", finished: false };
+    return { message: count ? `Marked ${count} issue(s) resolved.` : "No matching open issues found.", finished: false };
   }
 
   if (block.name === "update_visit") {
-    const id = String(input.visit_id || "");
-    if (!/^[\w-]+$/.test(id)) return { message: "Invalid visit id.", finished: false };
-    const rows = await getRows("visits", `id=eq.${id}`);
-    const v = rows[0]?.data;
+    let v = null;
+    let id = String(input.visit_id || "");
+    if (/^[\w-]+$/.test(id)) {
+      const rows = await getRows("visits", `id=eq.${id}`);
+      v = rows[0]?.data ? { ...rows[0].data, id } : null;
+    }
     if (!v || v.visitDate !== today || !(v.visitedBy || []).includes(manager.name)) {
-      return { message: "No such visit logged today by this manager.", finished: false };
+      const m = (ctx.mine || []).find((x) => x.restaurant === input.restaurant) || (ctx.mine.length === 1 ? ctx.mine[0] : null);
+      if (!m) return { message: "ERROR: could not find that visit. Nothing was saved. Do not claim it was.", finished: false };
+      v = m;
+      id = m.id;
     }
-    const addFood = (input.foodIssues_add || []).map((f) => ({
-      item: canonicalFood(f.item),
-      issue: f.issue,
-      severity: ["minor", "major", "critical"].includes(f.severity) ? f.severity : "minor",
-    }));
-    const updated = {
-      ...v,
-      findings: [v.findings, (input.findings_add || "").trim()].filter(Boolean).join("; "),
-      foodIssues: [...(v.foodIssues || []), ...addFood],
-      improvements: [v.improvements, (input.improvements_add || "").trim()].filter(Boolean).join("; "),
+    const added = (input.issues_add || []).map(makeIssue).filter(Boolean);
+    const made = await addTodos(v, added, manager);
+    const issues = [...normalizeIssues(v), ...added];
+    const improvements = [v.improvements, (input.improvements_add || "").trim()].filter(Boolean).join("; ");
+    await dbUpsert("visits", id, withIssues({ ...v, improvements }, issues, manager.name));
+    return {
+      message: `Saved: updated the ${v.restaurant} visit.${todoNote(made)} Do not ask further questions about it; confirm in one sentence and end.`,
+      finished: true,
     };
-    const hasIssue = Boolean(updated.findings || updated.foodIssues.length);
-    if (hasIssue && updated.status === "resolved") {
-      updated.status = "open";
-      updated.resolvedAt = null;
-      updated.resolvedBy = null;
-    }
-    await dbUpsert("visits", id, updated);
-    return { message: `Updated the ${v.restaurant} visit.`, finished: true };
   }
 
   if (block.name === "no_visit_today") {
@@ -302,7 +300,7 @@ export default async function handler(req, res) {
     state.messages.push({ role: "user", content: message.text.body.trim() });
 
     const system = buildSystem(manager.name, today, open, mine);
-    const ctx = { manager, from, today, mine };
+    const ctx = { manager, from, today, mine, open };
     let reply = "";
     let finished = false;
 

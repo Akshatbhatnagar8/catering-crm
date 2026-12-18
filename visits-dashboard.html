@@ -59,6 +59,9 @@ main{max-width:1180px;margin:0 auto;padding:16px 20px 40px}
 .tbl-btn{padding:3px 10px;font-size:11px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--muted)}
 .span-4{grid-column:span 4}.span-5{grid-column:span 5}.span-6{grid-column:span 6}.span-7{grid-column:span 7}.span-8{grid-column:span 8}.span-12{grid-column:span 12}
 .card.top-align{align-self:start}
+.tag.type{background:#ebe9e2;color:#444;font-weight:600;margin-right:2px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.sub-h{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);font-weight:700;margin-bottom:6px}
 .empty{font-size:13px;color:var(--muted);padding:14px 0}
 
 svg text{font-size:10px;fill:var(--muted)}
@@ -142,6 +145,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .tip-key{width:10px;height:3px;border-radius:2px;flex-shrink:0}
 
 @media(max-width:900px){
+  .two{grid-template-columns:minmax(0,1fr)}
   .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   .span-4,.span-5,.span-6,.span-7,.span-8,.span-12{grid-column:span 12}
   .heat{grid-template-columns:56px repeat(12,minmax(0,1fr)) 70px}
@@ -173,6 +177,7 @@ const sb=createClient(
 
 const OUTLETS=["Ubud","Sanur","Jimbaran","Kuta"];
 const MANAGERS=["Pawan","Pooja","Arunabh","Akshat"];
+const PEOPLE=["Pawan","Pooja","Arunabh","Akshat","Anahita","Mei","Bertha","Yuli","Vicky","Komang","Elva","Intan","Kartika"];
 const AV_COLOR={Pawan:"#1565c0",Pooja:"#6a1b9a",Arunabh:"#2e7d32",Akshat:"#b8541a"};
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const DAYS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
@@ -205,12 +210,28 @@ const weekStart=s=>addDays(s,-((new Date(s).getUTCDay()+6)%7));
 const fmt=s=>`${+s.slice(8)} ${MONTHS[+s.slice(5,7)-1]}`;
 const fmtDay=s=>`${DAYS[new Date(s).getUTCDay()]} ${fmt(s)}`;
 const mgrsOf=v=>Array.isArray(v.visitedBy)?v.visitedBy:[v.visitedBy].filter(Boolean);
-const hasFinding=v=>Boolean((v.findings&&v.findings.trim())||(v.foodIssues&&v.foodIssues.length));
+const hasFinding=v=>v.issues.length>0;
 const between=(d,s,e)=>d>=s&&d<=e;
-const issueLines=v=>(v.findings||"").split(/;\s*/).map(x=>x.trim()).filter(Boolean);
+const TYPE_LABEL={food:"Food",stock_out:"Stock-out",maintenance:"Maintenance",service:"Service",cleanliness:"Cleanliness",other:"Other"};
+function normalizeIssues(v){
+  if(Array.isArray(v.issues))return v.issues;
+  const base={status:v.status==="resolved"?"resolved":"open",assignee:"",resolvedAt:v.resolvedAt||null,resolvedBy:v.resolvedBy||null,note:""};
+  const out=[];
+  (v.findings||"").split(/;\s*/).map(x=>x.trim()).filter(Boolean).forEach((text,i)=>out.push({...base,id:`${v.id}_L${i}`,type:"other",text}));
+  (v.foodIssues||[]).forEach((f,i)=>out.push({...base,id:`${v.id}_F${i}`,type:"food",item:f.item,issue:f.issue,severity:f.severity||"minor",text:`${f.item}: ${f.issue}`}));
+  return out;
+}
+function withIssues(v,issues,by){
+  const open=issues.some(i=>i.status==="open"),wasOpen=v.status==="open",now=new Date().toISOString();
+  return{...v,issues,
+    findings:issues.filter(i=>i.type!=="food").map(i=>i.text).join("; "),
+    foodIssues:issues.filter(i=>i.type==="food").map(i=>({item:i.item,issue:i.issue,severity:i.severity})),
+    status:open?"open":"resolved",
+    resolvedAt:open?null:(wasOpen||!v.resolvedAt?now:v.resolvedAt),
+    resolvedBy:open?null:(wasOpen||!v.resolvedBy?by||v.resolvedBy||null:v.resolvedBy)};
+}
 const trunc=(s,n)=>s.length>n?s.slice(0,n-1)+"…":s;
-const resolvedDay=v=>v.resolvedAt?bali(v.resolvedAt):null;
-const isResolvedIn=(v,s,e)=>hasFinding(v)&&v.status==="resolved"&&v.resolvedAt&&between(resolvedDay(v),s,e);
+const isResolvedIn=(i,s,e)=>i.status==="resolved"&&i.resolvedAt&&between(bali(i.resolvedAt),s,e);
 
 let all=[];
 let noVisit=[];
@@ -359,26 +380,34 @@ const modal=document.getElementById("modal"),dialog=document.getElementById("dia
 function closeModal(){modal.classList.remove("show");dialog.replaceChildren()}
 modal.addEventListener("click",e=>{if(e.target===modal)closeModal()});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal()});
-function openResolve(v){
-  const names=[...new Set([...MANAGERS,...all.flatMap(mgrsOf)])];
-  const note=h("textarea",{placeholder:"e.g. Chef retrained on dal seasoning; re-checked on Friday",id:"resNote"});
+function openResolve(v,issue){
+  const stock=issue.type==="stock_out";
+  const names=[...new Set([...PEOPLE,...all.flatMap(mgrsOf)])];
+  const note=h("textarea",{placeholder:stock?"e.g. Ordered 2 kegs, arrives Friday":"e.g. Chef retrained on dal seasoning; re-checked on Friday",id:"resNote"});
   const who=h("select",{id:"resWho"},h("option",{value:""},"Select…"),names.map(n=>h("option",{value:n},n)));
   const err=h("div",{class:"err"});
-  const save=h("button",{class:"btn primary",type:"button"},"Mark resolved");
+  const save=h("button",{class:"btn primary",type:"button"},stock?"Mark restocked":"Mark resolved");
   save.addEventListener("click",async()=>{
     if(!who.value){err.textContent="Choose who resolved it.";return}
     save.disabled=true;err.textContent="";
-    const v2={...v,status:"resolved",improvements:[v.improvements,note.value.trim()].filter(Boolean).join(" | "),resolvedAt:new Date().toISOString(),resolvedBy:who.value};
+    const now=new Date().toISOString();
+    const issues=v.issues.map(x=>x.id===issue.id?{...x,status:"resolved",resolvedAt:now,resolvedBy:who.value,note:note.value.trim()}:x);
+    const v2=withIssues(v,issues,who.value);
     const{error}=await sb.from("visits").upsert({id:v.id,data:v2});
     if(error){err.textContent=`Couldn't save: ${error.message}`;save.disabled=false;return}
+    if(issue.todoId){
+      const t=await sb.from("todos").select("data").eq("id",issue.todoId).maybeSingle();
+      if(t.data&&t.data.data&&!t.data.data.done)await sb.from("todos").upsert({id:issue.todoId,data:{...t.data.data,done:true,doneAt:now}});
+    }
     all=all.map(x=>x.id===v.id?v2:x);
     closeModal();renderAll();
   });
   dialog.replaceChildren(
-    h("h3",{},"Mark finding resolved"),
-    h("div",{class:"ctx"},`${v.restaurant} · logged ${fmtDay(v.visitDate)} by ${mgrsOf(v).join(" & ")}`,h("br"),trunc((v.findings||"").trim()||(v.foodIssues||[]).map(f=>f.item).join(", "),140)),
-    h("label",{for:"resNote"},"What was done?"),note,
-    h("label",{for:"resWho"},"Resolved by"),who,err,
+    h("h3",{},stock?"Mark stock-out restocked":"Mark issue resolved"),
+    h("div",{class:"ctx"},`${v.restaurant} · logged ${fmtDay(v.visitDate)} by ${mgrsOf(v).join(" & ")}`,h("br"),h("strong",{},issue.text),
+      issue.assignee?h("div",{},`Assigned to ${issue.assignee}${issue.todoId?". Their to-do will be ticked off.":""}`):null),
+    h("label",{for:"resNote"},stock?"What was ordered?":"What was done?"),note,
+    h("label",{for:"resWho"},"Done by"),who,err,
     h("div",{class:"dlg-actions"},h("button",{class:"btn",type:"button",onclick:closeModal},"Cancel"),save)
   );
   modal.classList.add("show");note.focus();
@@ -428,16 +457,18 @@ function renderBody(){
   const scoped=all.filter(inScope);
   const outletBase=all.filter(v=>state.outlet==="All"||v.restaurant===state.outlet);
   const visitsIn=(s,e)=>scoped.filter(v=>between(v.visitDate,s,e));
-  const raisedIn=(s,e)=>visitsIn(s,e).filter(hasFinding);
-  const resolvedIn=(s,e)=>scoped.filter(v=>isResolvedIn(v,s,e));
+  const flat=list=>list.flatMap(v=>v.issues.map(i=>({i,v})));
+  const raisedIn=(s,e)=>flat(visitsIn(s,e));
+  const resolvedIn=(s,e)=>flat(scoped).filter(x=>isResolvedIn(x.i,s,e));
+  const isOpen=x=>x.i.status==="open";
 
   /* KPIs */
   const vW=visitsIn(wk,wkEnd),vP=visitsIn(pWk,pEnd);
   const rW=raisedIn(wk,wkEnd),rP=raisedIn(pWk,pEnd);
   const sW=resolvedIn(wk,wkEnd),sP=resolvedIn(pWk,pEnd);
-  const issuesW=rW.reduce((s,v)=>s+(v.foodIssues||[]).length,0);
-  const open=scoped.filter(v=>v.status==="open"&&hasFinding(v));
-  const oldestOpen=open.reduce((a,v)=>(!a||v.visitDate<a.visitDate)?v:a,null);
+  const nFood=rW.filter(x=>x.i.type==="food").length,nStock=rW.filter(x=>x.i.type==="stock_out").length;
+  const open=flat(scoped).filter(isOpen);
+  const oldestOpen=open.reduce((a,x)=>(!a||x.v.visitDate<a.v.visitDate)?x:a,null);
   const covered=new Set(vW.map(v=>v.restaurant));
   const missing=OUTLETS.filter(o=>!covered.has(o));
   const delta=(cur,old,mode)=>{
@@ -452,9 +483,9 @@ function renderBody(){
     state.outlet==="All"
       ?tile("Outlets covered",`${covered.size}/${OUTLETS.length}`,missing.length?`Not visited: ${missing.join(", ")}`:"All four visited")
       :tile("Outlet visited",vW.length?"Yes":"No",state.outlet),
-    tile("Findings raised",rW.length,delta(rW.length,rP.length,"neutral"),issuesW?`${issuesW} food ${issuesW===1?"issue":"issues"}`:null),
+    tile("Issues raised",rW.length,delta(rW.length,rP.length,"neutral"),[nFood&&`${nFood} food`,nStock&&`${nStock} stock-out`].filter(Boolean).join(" · ")||null),
     tile("Resolved",sW.length,delta(sW.length,sP.length,"up-good")),
-    tile("Open now",open.length,oldestOpen?`oldest ${daysBetween(oldestOpen.visitDate,today)}d`:"nothing open")
+    tile("Open now",open.length,oldestOpen?`oldest ${daysBetween(oldestOpen.v.visitDate,today)}d`:"nothing open")
   );
 
   /* weekly trend */
@@ -465,58 +496,63 @@ function renderBody(){
   const selIdx=weeks.findIndex(w=>w.start===wk);
   const trendCard=card("span-6","Visits per week","Latest 8 weeks, selected week highlighted",visitsChart(weeks,selIdx),
     {head:["Week of","Visits"],rows:weeks.map(w=>[fmt(w.start),w.visits])});
-  const rrCard=card("span-6","Findings raised vs resolved","Is the backlog growing or shrinking?",raisedResolvedChart(weeks,selIdx),
+  const rrCard=card("span-6","Issues raised vs resolved","Is the backlog growing or shrinking?",raisedResolvedChart(weeks,selIdx),
     {head:["Week of","Raised","Resolved"],rows:weeks.map(w=>[fmt(w.start),w.raised,w.resolved])});
 
   /* manager scorecard */
   const weekVisitsAll=outletBase.filter(v=>between(v.visitDate,wk,wkEnd));
   const active=new Set(weekVisitsAll.flatMap(mgrsOf));
-  const names=[...new Set([...MANAGERS,...active])].filter(m=>state.mgr==="All"||m===state.mgr);
+  const assigneesOpen=new Set(flat(outletBase).filter(isOpen).map(x=>x.i.assignee).filter(Boolean));
+  const names=[...new Set([...MANAGERS,...active,...assigneesOpen])].filter(m=>state.mgr==="All"||m===state.mgr);
   const score=names.map(m=>{
     const vs=weekVisitsAll.filter(v=>mgrsOf(v).includes(m));
     return{m,visits:vs.length,outlets:[...new Set(vs.map(v=>v.restaurant))],
-      raised:vs.filter(hasFinding).length,
-      issues:vs.reduce((s,v)=>s+(v.foodIssues||[]).length,0),
-      resolved:outletBase.filter(v=>v.resolvedBy===m&&isResolvedIn(v,wk,wkEnd)).length,
-      stillOpen:outletBase.filter(v=>v.status==="open"&&hasFinding(v)&&mgrsOf(v).includes(m)).length};
+      raised:flat(vs).length,
+      resolved:flat(outletBase).filter(x=>x.i.resolvedBy===m&&isResolvedIn(x.i,wk,wkEnd)).length,
+      stillOpen:flat(outletBase).filter(x=>isOpen(x)&&mgrsOf(x.v).includes(m)).length,
+      assigned:flat(outletBase).filter(x=>isOpen(x)&&x.i.assignee===m).length};
   }).sort((a,b)=>b.visits-a.visits||b.resolved-a.resolved);
   const scoreTable=h("table",{},
-    h("thead",{},h("tr",{},h("th",{},"Manager"),h("th",{},"Outlets visited"),["Visits","Findings raised","Food issues","Resolved by them","Open from their visits"].map(c=>h("th",{class:"num"},c)))),
+    h("thead",{},h("tr",{},h("th",{},"Manager"),h("th",{},"Outlets visited"),["Visits","Issues raised","Resolved by them","Open from their visits","Open assigned to them"].map(c=>h("th",{class:"num"},c)))),
     h("tbody",{},score.map(r=>h("tr",{},
       h("td",{},h("div",{class:"who"},avatar(r.m),r.m)),
       h("td",{},r.outlets.length?r.outlets.map(o=>h("span",{class:"tag"},o)):h("span",{class:"muted"},"No visits this week")),
-      h("td",{class:"num"},r.visits),h("td",{class:"num"},r.raised),h("td",{class:"num"},r.issues),h("td",{class:"num"},r.resolved),h("td",{class:"num"},r.stillOpen))))
+      h("td",{class:"num"},r.visits),h("td",{class:"num"},r.raised),h("td",{class:"num"},r.resolved),h("td",{class:"num"},r.stillOpen),h("td",{class:"num"},r.assigned))))
   );
   const scoreCard=card("span-12","Manager scorecard",`Who did what, week of ${fmt(wk)}`,scoreTable,null);
 
-  /* open findings board */
-  const byOutlet=OUTLETS.map(o=>({o,items:open.filter(v=>v.restaurant===o).sort((a,b)=>a.visitDate.localeCompare(b.visitDate))})).filter(g=>g.items.length).sort((a,b)=>b.items.length-a.items.length);
-  const board=!byOutlet.length?h("div",{class:"empty"},"Nothing open. Every finding has been resolved."):h("div",{},byOutlet.map(g=>
+  /* shared row renderers */
+  const typeTag=i=>h("span",{class:"tag type"},TYPE_LABEL[i.type]||"Other");
+  const issueText=i=>i.type==="food"?sevPill({item:i.item,issue:i.issue,severity:i.severity}):h("span",{},i.text);
+  const assignMeta=i=>i.assignee?[" · ",h("b",{},`Assigned to ${i.assignee}`),i.todoId?" (on their to-do list)":""]:" · Unassigned";
+  const issueRow=(x,label)=>h("div",{class:"of"},
+    ageBadge(daysBetween(x.v.visitDate,today)),
+    h("div",{class:"of-main"},
+      h("div",{class:"of-text"},typeTag(x.i)," ",issueText(x.i)),
+      h("div",{class:"of-meta"},`${x.i.type==="stock_out"?"Reported":"Logged"} by ${mgrsOf(x.v).join(" & ")} · ${x.v.restaurant} · ${fmtDay(x.v.visitDate)}`,assignMeta(x.i))),
+    h("button",{class:"btn sm",type:"button",onclick:()=>openResolve(x.v,x.i)},label));
+  const byAge=(a,b)=>a.v.visitDate.localeCompare(b.v.visitDate);
+
+  /* open issues board (stock-outs live in their own section) */
+  const boardItems=open.filter(x=>x.i.type!=="stock_out");
+  const byOutlet=OUTLETS.map(o=>({o,items:boardItems.filter(x=>x.v.restaurant===o).sort(byAge)})).filter(g=>g.items.length).sort((a,b)=>b.items.length-a.items.length);
+  const board=!byOutlet.length?h("div",{class:"empty"},"Nothing open. Every issue has been resolved."):h("div",{},byOutlet.map(g=>
     h("div",{class:"og"},
       h("div",{class:"og-h"},g.o,h("span",{class:"tag"},`${g.items.length} open`)),
-      g.items.slice(0,3).map(v=>h("div",{class:"of"},
-        ageBadge(daysBetween(v.visitDate,today)),
-        h("div",{class:"of-main"},
-          issueLines(v).map(t=>h("div",{class:"of-text"},"• "+trunc(t,120))),
-          (v.foodIssues||[]).length?h("div",{},v.foodIssues.map(sevPill)):null,
-          h("div",{class:"of-meta"},`Logged by ${mgrsOf(v).join(" & ")} · ${fmtDay(v.visitDate)} · `,
-            (v.improvements||"").trim()?h("span",{},h("b",{},"Action so far: "),trunc(v.improvements.trim(),110)):h("span",{},"No action recorded yet"))),
-        h("button",{class:"btn sm",type:"button",onclick:()=>openResolve(v)},"Resolve"))),
-      g.items.length>3?h("a",{class:"more",href:"/visits.html"},`+${g.items.length-3} more in Visits`):null)));
-  const boardCard=card("span-7","Open findings","Oldest first. Resolve a finding once it's fixed.",board,null);
+      g.items.slice(0,5).map(x=>issueRow(x,"Resolve")),
+      g.items.length>5?h("a",{class:"more",href:"/visits.html"},`+${g.items.length-5} more in Visits`):null)));
+  const boardCard=card("span-7","Open issues","Oldest first. Each issue is resolved on its own.",board,null);
 
-  /* repeat issues */
+  /* repeat dishes */
   const winFrom=addDays(wkEnd,-27);
   const dishes=new Map();
-  scoped.filter(v=>between(v.visitDate,winFrom,wkEnd)).forEach(v=>(v.foodIssues||[]).forEach(f=>{
-    const name=(f.item||"Unspecified").trim()||"Unspecified",k=name.toLowerCase();
-    if(!dishes.has(k))dishes.set(k,{name,n:0,outlets:new Set(),worst:0,last:"",open:0,visits:new Set()});
+  flat(scoped).filter(x=>x.i.type==="food"&&between(x.v.visitDate,winFrom,wkEnd)).forEach(({i,v})=>{
+    const name=(i.item||"Unspecified").trim()||"Unspecified",k=name.toLowerCase();
+    if(!dishes.has(k))dishes.set(k,{name,n:0,outlets:new Set(),worst:0,last:""});
     const d=dishes.get(k);d.n++;d.outlets.add(v.restaurant);
-    d.worst=Math.max(d.worst,Math.max(0,SEV.indexOf(f.severity)));
+    d.worst=Math.max(d.worst,Math.max(0,SEV.indexOf(i.severity)));
     if(v.visitDate>d.last)d.last=v.visitDate;
-    if(v.status==="open"&&!d.visits.has(v.id)){d.open++}
-    d.visits.add(v.id);
-  }));
+  });
   const repeats=[...dishes.values()].filter(d=>d.n>=2).sort((a,b)=>b.n-a.n||b.worst-a.worst).slice(0,6);
   const repeatBody=!repeats.length?h("div",{class:"empty"},"No dish has been flagged more than once in the last 4 weeks."):h("table",{},
     h("thead",{},h("tr",{},h("th",{},"Dish"),h("th",{class:"num"},"Flags"),h("th",{},"Where"),h("th",{},"Last flagged"))),
@@ -528,40 +564,71 @@ function renderBody(){
   );
   const repeatCard=card("span-5 top-align","Repeat issues","Dishes flagged 2+ times in the last 4 weeks. Raise with the kitchen.",repeatBody,null);
 
+  /* stock-outs for purchasing */
+  const stockAll=flat(scoped).filter(x=>x.i.type==="stock_out");
+  const needs=stockAll.filter(isOpen).sort(byAge);
+  const sWin=addDays(wkEnd,-55);
+  const sItems=new Map();
+  stockAll.filter(x=>between(x.v.visitDate,sWin,wkEnd)).forEach(({i,v})=>{
+    const name=(i.item||i.text||"Unspecified").trim(),k=name.toLowerCase();
+    if(!sItems.has(k))sItems.set(k,{name,n:0,outlets:new Set(),last:"",open:0,days:[]});
+    const d=sItems.get(k);d.n++;d.outlets.add(v.restaurant);
+    if(v.visitDate>d.last)d.last=v.visitDate;
+    if(i.status==="open")d.open++;
+    else if(i.resolvedAt)d.days.push(Math.max(0,daysBetween(v.visitDate,bali(i.resolvedAt))));
+  });
+  const sRows=[...sItems.values()].sort((a,b)=>b.n-a.n||b.last.localeCompare(a.last));
+  const avg=a=>a.length?(a.reduce((x,y)=>x+y,0)/a.length).toFixed(1).replace(/\.0$/,"")+"d":"–";
+  const needsEl=!needs.length?h("div",{class:"empty"},"Nothing to order right now."):h("div",{},needs.slice(0,8).map(x=>issueRow(x,"Restocked")),needs.length>8?h("div",{class:"muted",style:"font-size:12px;padding-top:6px"},`+${needs.length-8} more`):null);
+  const analysisEl=!sRows.length?h("div",{class:"empty"},"No stock-outs reported in the last 8 weeks."):h("table",{},
+    h("thead",{},h("tr",{},h("th",{},"Item"),h("th",{},"Where"),h("th",{class:"num"},"Times"),h("th",{class:"num"},"Open"),h("th",{class:"num"},"Avg restock"),h("th",{},"Last"))),
+    h("tbody",{},sRows.slice(0,10).map(d=>h("tr",{},
+      h("td",{},d.name),
+      h("td",{},[...d.outlets].map(o=>h("span",{class:"tag"},o))),
+      h("td",{class:"num"},d.n+"×"),h("td",{class:"num"},d.open),h("td",{class:"num"},avg(d.days)),h("td",{class:"muted"},fmt(d.last))))));
+  const stockCard=h("section",{class:"card span-12"},
+    h("div",{class:"top"},h("div",{},h("h2",{},"Stock-outs · for purchasing"),h("div",{class:"subt"},"What to order now, and what keeps running out (last 8 weeks)"))),
+    h("div",{class:"two"},
+      h("div",{},h("div",{class:"sub-h"},`To order now · ${needs.length}`),needsEl),
+      h("div",{},h("div",{class:"sub-h"},"What keeps running out"),analysisEl)));
+
   /* activity feed */
   const events=[];
   scoped.filter(v=>between(v.visitDate,wk,wkEnd)).forEach(v=>events.push({kind:"visit",day:v.visitDate,t:v.createdAt||v.visitDate,v}));
-  scoped.filter(v=>isResolvedIn(v,wk,wkEnd)&&!between(v.visitDate,wk,wkEnd)).forEach(v=>events.push({kind:"resolve",day:resolvedDay(v),t:v.resolvedAt,v}));
+  flat(scoped).filter(x=>isResolvedIn(x.i,wk,wkEnd)&&!between(x.v.visitDate,wk,wkEnd)).forEach(x=>events.push({kind:"resolve",day:bali(x.i.resolvedAt),t:x.i.resolvedAt,v:x.v,i:x.i}));
   events.sort((a,b)=>b.day.localeCompare(a.day)||String(b.t).localeCompare(String(a.t)));
   const shown=events.slice(0,40);
+  const feedLine=i=>h("div",{class:"act-line"},typeTag(i)," ",issueText(i),
+    i.assignee?h("span",{class:"muted"},` → ${i.assignee}`):null,
+    i.status==="resolved"?h("span",{class:"badge resolved",style:"margin-left:6px"},"Resolved"+(i.resolvedBy?` by ${i.resolvedBy}`:"")):null);
   const feed=!shown.length?h("div",{class:"empty"},"No activity logged this week yet."):h("div",{},(()=>{
     const out=[];let lastDay=null;
     shown.forEach(ev=>{
       if(ev.day!==lastDay){out.push(h("div",{class:"feed-day"},fmtDay(ev.day)));lastDay=ev.day}
       const v=ev.v,m=mgrsOf(v);
       if(ev.kind==="resolve"){
-        out.push(h("div",{class:"act"},avatar(v.resolvedBy||"?"),h("div",{class:"act-main"},
-          h("div",{class:"act-head"},h("strong",{},v.resolvedBy||"Someone"),"resolved a",h("strong",{},v.restaurant),`finding from ${fmtDay(v.visitDate)}`,h("span",{class:"badge resolved"},"Resolved")),
-          (v.improvements||"").trim()?h("div",{class:"act-line"},h("b",{},"Did"),trunc(v.improvements.trim(),200)):null)));
+        out.push(h("div",{class:"act"},avatar(ev.i.resolvedBy||"?"),h("div",{class:"act-main"},
+          h("div",{class:"act-head"},h("strong",{},ev.i.resolvedBy||"Someone"),ev.i.type==="stock_out"?"restocked at":"resolved an issue at",h("strong",{},v.restaurant),`(from ${fmtDay(v.visitDate)})`,h("span",{class:"badge resolved"},"Resolved")),
+          h("div",{class:"act-line"},typeTag(ev.i)," ",issueText(ev.i)),
+          (ev.i.note||"").trim()?h("div",{class:"act-line"},h("b",{},"Did"),ev.i.note.trim()):null)));
         return;
       }
-      const clean=!hasFinding(v);
+      const nOpen=v.issues.filter(i=>i.status==="open").length;
       out.push(h("div",{class:"act"},avatars(m.length?m:["?"]),h("div",{class:"act-main"},
         h("div",{class:"act-head"},h("strong",{},m.join(" & ")||"Someone"),"visited",h("strong",{},v.restaurant),
-          clean?h("span",{class:"badge resolved"},"All good"):h("span",{class:"badge "+(v.status==="open"?"open":"resolved")},v.status==="open"?"Open":"Resolved"+(v.resolvedBy?` by ${v.resolvedBy}`:""))),
-        issueLines(v).map((t,i)=>h("div",{class:"act-line"},h("b",{},i?"":"Found"),(i?"• ":"")+t)),
-        (v.foodIssues||[]).length?h("div",{style:"margin-top:4px"},v.foodIssues.map(sevPill)):null,
+          !v.issues.length?h("span",{class:"badge resolved"},"All good"):nOpen?h("span",{class:"badge open"},`${nOpen} open`):h("span",{class:"badge resolved"},"All resolved")),
+        v.issues.map(feedLine),
         (v.improvements||"").trim()?h("div",{class:"act-line"},h("b",{},"Did"),v.improvements.trim()):null)));
     });
     return out;
   })());
-  const feedCard=card("span-12","Activity this week",`Visits, findings and fixes, ${fmt(wk)} to ${fmt(wkEnd)}${events.length>40?" (latest 40)":""}`,feed,null);
+  const feedCard=card("span-12","Activity this week",`Visits, issues and fixes, ${fmt(wk)} to ${fmt(wkEnd)}${events.length>40?" (latest 40)":""}`,feed,null);
 
   /* coverage heatmap */
   const heat=heatmap(scoped,today,wk);
   const heatCard=card("span-12","Outlet coverage","Visits per outlet per week, latest 12 weeks",heat.el,heat.table);
 
-  document.getElementById("body").replaceChildren(kpis,h("div",{class:"grid"},trendCard,rrCard,scoreCard,boardCard,repeatCard,feedCard,heatCard));
+  document.getElementById("body").replaceChildren(kpis,h("div",{class:"grid"},trendCard,rrCard,scoreCard,boardCard,repeatCard,stockCard,feedCard,heatCard));
 }
 
 function renderAll(){renderFilters();renderBody();hideTip()}
@@ -573,7 +640,7 @@ async function load(){
       error.code==="42P01"?"The visits table doesn't exist yet. Open Restaurant Visits and follow its setup note.":`Couldn't load visits: ${error.message}`));
     return;
   }
-  all=(data||[]).map(r=>r.data).filter(v=>v&&v.visitDate);
+  all=(data||[]).map(r=>r.data).filter(v=>v&&v.visitDate).map(v=>({...v,issues:normalizeIssues(v)}));
   const nv=await sb.from("wa_conversations").select("id,data").like("id","novisit_%");
   noVisit=(nv.data||[]).map(r=>r.data).filter(d=>d&&d.date&&d.name);
   renderToday();renderAll();

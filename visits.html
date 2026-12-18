@@ -643,6 +643,26 @@ async function saveForm(existing){
     resolvedAt:existing?.resolvedAt||null,
     resolvedBy:existing?.resolvedBy||null,
   };
+  if(Array.isArray(existing?.issues)){
+    // keep per-issue data (type, assignee, status) in step with the edited text
+    const lines=v.findings.split(/;\s*/).map(x=>x.trim()).filter(Boolean);
+    const usedL=new Set(),usedF=new Set(),keep=[];
+    const fresh=o=>({id:"i_"+uid(),status:"open",assignee:"",todoId:null,resolvedAt:null,resolvedBy:null,note:"",...o});
+    existing.issues.forEach(i=>{
+      if(i.type==="food"){
+        const k=foodIssues.findIndex((f,x)=>!usedF.has(x)&&f.item===i.item&&f.issue===i.issue);
+        if(k>=0){usedF.add(k);keep.push({...i,severity:foodIssues[k].severity})}
+      }else{
+        const k=lines.findIndex((t,x)=>!usedL.has(x)&&t===i.text);
+        if(k>=0){usedL.add(k);keep.push(i)}
+      }
+    });
+    lines.forEach((t,x)=>{if(!usedL.has(x))keep.push(fresh({type:"other",text:t}))});
+    foodIssues.forEach((f,x)=>{if(!usedF.has(x))keep.push(fresh({type:"food",item:f.item,issue:f.issue,severity:f.severity,text:`${f.item}: ${f.issue}`}))});
+    v.issues=keep;
+    if(keep.some(i=>i.status==="open"))v.status="open";
+    else if(keep.length)v.status="resolved";
+  }
   const{error}=await upsert(v);
   if(error){
     saveBtn.textContent="Error — retry";saveBtn.disabled=false;
@@ -680,7 +700,9 @@ function openResolve(id){
   dlg.querySelector("#rSave").onclick=async()=>{
     const improvements=document.getElementById("r_improvements").value;
     const resolvedBy=document.getElementById("r_by").value;
-    const v2={...v,status:"resolved",improvements,resolvedAt:new Date().toISOString(),resolvedBy};
+    const nowIso=new Date().toISOString();
+    const v2={...v,status:"resolved",improvements,resolvedAt:nowIso,resolvedBy};
+    if(Array.isArray(v.issues))v2.issues=v.issues.map(i=>i.status==="open"?{...i,status:"resolved",resolvedAt:nowIso,resolvedBy,note:improvements}:i);
     const i=visits.indexOf(v);visits[i]=v2;
     await upsert(v2);
     document.getElementById("resolveModal").classList.remove("show");
