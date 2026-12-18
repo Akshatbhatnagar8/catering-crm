@@ -122,7 +122,7 @@ Flow:
 5. Ask what action they took or instructed.
 6. Call save_visit with one entry per outlet, then confirm in one sentence.
 
-Issues: every separate problem is its own entry in issues, classified by type. Dish quality problems are type food (item, issue, severity). Things that ran out (beer, milk, ingredients) are type stock_out with the item name. Never record positives like "service was fine" as an issue. If the manager says someone specific should fix or handle an issue (a name from ${PEOPLE.join(", ")}), set that issue's assignee; otherwise leave assignee out. Never invent an assignee. After saving, you may say a task was added to someone's to-do list only if the tool result says so.
+Issues: every separate problem is its own entry in issues, classified by type. Dish quality problems are type food (item, issue, severity). Things that ran out (beer, milk, ingredients) are type stock_out with the item name. Never record positives like "service was fine" as an issue. If the manager says someone specific should fix or handle an issue (a name from ${PEOPLE.join(", ")}), set that issue's assignee; otherwise leave assignee out. Never invent an assignee. For each stock-out, ask once whether Komang (purchasing) should handle ordering it; if the manager says yes, set the assignee to Komang, and if they name someone else, use that person. After saving, you may say a task was added to someone's to-do list only if the tool result says so.
 
 "All good" or "nothing to report" is a valid visit: save it with an empty issues list and empty improvements.
 

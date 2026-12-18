@@ -385,14 +385,14 @@ function openResolve(v,issue){
   const stock=issue.type==="stock_out";
   const names=[...new Set([...PEOPLE,...all.flatMap(mgrsOf)])];
   const note=h("textarea",{placeholder:stock?"e.g. Ordered 2 kegs, arrives Friday":"e.g. Chef retrained on dal seasoning; re-checked on Friday",id:"resNote"});
-  const who=h("select",{id:"resWho"},h("option",{value:""},"Select…"),names.map(n=>h("option",{value:n},n)));
+  const who=h("select",{id:"resWho"},h("option",{value:""},"Select…"),names.map(n=>h("option",{value:n,selected:n===issue.assignee},n)));
   const err=h("div",{class:"err"});
   const save=h("button",{class:"btn primary",type:"button"},stock?"Mark restocked":"Mark resolved");
   save.addEventListener("click",async()=>{
     if(!who.value){err.textContent="Choose who resolved it.";return}
     save.disabled=true;err.textContent="";
     const now=new Date().toISOString();
-    const issues=v.issues.map(x=>x.id===issue.id?{...x,status:"resolved",resolvedAt:now,resolvedBy:who.value,note:note.value.trim()}:x);
+    const issues=v.issues.map(x=>x.id===issue.id?{...x,status:"resolved",resolvedAt:now,resolvedBy:who.value,note:stock?"":note.value.trim()}:x);
     const v2=withIssues(v,issues,who.value);
     const{error}=await sb.from("visits").upsert({id:v.id,data:v2});
     if(error){err.textContent=`Couldn't save: ${error.message}`;save.disabled=false;return}
@@ -407,11 +407,11 @@ function openResolve(v,issue){
     h("h3",{},stock?"Mark stock-out restocked":"Mark issue resolved"),
     h("div",{class:"ctx"},`${v.restaurant} · logged ${fmtDay(v.visitDate)} by ${mgrsOf(v).join(" & ")}`,h("br"),h("strong",{},issue.text),
       issue.assignee?h("div",{},`Assigned to ${issue.assignee}${issue.todoId?". Their to-do will be ticked off.":""}`):null),
-    h("label",{for:"resNote"},stock?"What was ordered?":"What was done?"),note,
-    h("label",{for:"resWho"},"Done by"),who,err,
+    stock?null:h("label",{for:"resNote"},"What was done?"),stock?null:note,
+    h("label",{for:"resWho"},stock?"Restocked by":"Done by"),who,err,
     h("div",{class:"dlg-actions"},h("button",{class:"btn",type:"button",onclick:closeModal},"Cancel"),save)
   );
-  modal.classList.add("show");note.focus();
+  modal.classList.add("show");(stock?who:note).focus();
 }
 
 function openAssign(v,issue){
@@ -433,7 +433,9 @@ function openAssign(v,issue){
     if(to.value){
       const logger=mgrsOf(v);
       const from=logger.includes(by.value)?`their ${v.restaurant} visit on ${fmt(v.visitDate)}`:`${logger.join(" & ")||"a"}'s ${v.restaurant} visit on ${fmt(v.visitDate)}`;
-      const text=by.value===to.value
+      const text=issue.type==="stock_out"
+        ?`[Visit] ${by.value} reported at ${v.restaurant} on ${fmt(v.visitDate)}: ${issue.text}. Please order / restock.`
+        :by.value===to.value
         ?`[Visit] Follow up from ${logger.includes(by.value)?"your":`${logger.join(" & ")}'s`} ${v.restaurant} visit on ${fmt(v.visitDate)}: ${issue.text}`
         :`[Visit] ${by.value} assigned this to you from ${from} and asked you to fix: ${issue.text}`;
       const old=await sb.from("todos").select("data").eq("id",todoId).maybeSingle();
@@ -548,8 +550,7 @@ function renderBody(){
   /* manager scorecard */
   const weekVisitsAll=outletBase.filter(v=>between(v.visitDate,wk,wkEnd));
   const active=new Set(weekVisitsAll.flatMap(mgrsOf));
-  const assigneesOpen=new Set(flat(outletBase).filter(isOpen).map(x=>x.i.assignee).filter(Boolean));
-  const names=[...new Set([...MANAGERS,...active,...assigneesOpen])].filter(m=>state.mgr==="All"||m===state.mgr);
+  const names=[...new Set([...MANAGERS,...active])].filter(m=>state.mgr==="All"||m===state.mgr);
   const score=names.map(m=>{
     const vs=weekVisitsAll.filter(v=>mgrsOf(v).includes(m));
     return{m,visits:vs.length,outlets:[...new Set(vs.map(v=>v.restaurant))],

@@ -163,7 +163,9 @@ const fmtDay = (d) => `${+d.slice(8)} ${["Jan","Feb","Mar","Apr","May","Jun","Ju
 export async function createTodoFor(visit, issue, assignedBy) {
   const id = `vi_${issue.id}`;
   const own = issue.assignee === assignedBy;
-  const text = own
+  const text = issue.type === "stock_out"
+    ? `[Visit] ${assignedBy} reported at ${visit.restaurant} on ${fmtDay(visit.visitDate)}: ${issue.text}. Please order / restock.`
+    : own
     ? `[Visit] Follow up from your ${visit.restaurant} visit on ${fmtDay(visit.visitDate)}: ${issue.text}`
     : `[Visit] ${assignedBy} assigned this to you from their ${visit.restaurant} visit on ${fmtDay(visit.visitDate)} and asked you to fix: ${issue.text}`;
   await dbUpsert("todos", id, { id, assignee: issue.assignee, text, done: false, doneAt: "", due: daysAgo(-2), recurring: "", bigRock: false, visitId: visit.id, issueId: issue.id });
