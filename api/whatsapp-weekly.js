@@ -19,7 +19,7 @@ export default async function handler(req, res) {
   const oldest = open.reduce((a, v) => (!a || v.visitDate < a.visitDate ? v : a), null);
   const oldestPart = oldest ? `Oldest open: ${oldest.restaurant}, ${Math.round((Date.parse(today) - Date.parse(oldest.visitDate)) / 86400000)} days.` : "No open findings.";
 
-  const body = `${from} to ${today}: ${recent.length} ${recent.length === 1 ? "visit" : "visits"} (${managerPart}). Open findings: ${outletPart}. ${oldestPart} Details: https://catering-crm-ten.vercel.app/visits.html`;
+  const body = `${from} to ${today}: ${recent.length} ${recent.length === 1 ? "visit" : "visits"} (${managerPart}). Open findings: ${outletPart}. ${oldestPart} Details: https://catering-crm-ten.vercel.app/visits-dashboard.html`;
   const result = await sendProactive(recipient.number, "WHATSAPP_WEEKLY_TEMPLATE_NAME", [body], `Weekly Chowk visit summary, ${body}`);
 
   return res.status(200).json({ to: recipient.name, body, result });

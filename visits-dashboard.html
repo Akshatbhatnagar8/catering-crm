@@ -212,6 +212,7 @@ const resolvedDay=v=>v.resolvedAt?bali(v.resolvedAt):null;
 const isResolvedIn=(v,s,e)=>hasFinding(v)&&v.status==="resolved"&&v.resolvedAt&&between(resolvedDay(v),s,e);
 
 let all=[];
+let noVisit=[];
 const state={wk:weekStart(baliToday()),outlet:"All",mgr:"All"};
 const inScope=v=>(state.outlet==="All"||v.restaurant===state.outlet)&&(state.mgr==="All"||mgrsOf(v).includes(state.mgr));
 
@@ -385,7 +386,8 @@ function openResolve(v){
 /* ---------- sections ---------- */
 function renderToday(){
   const today=baliToday();
-  const names=[...new Set([...MANAGERS,...all.filter(v=>v.visitDate===today).flatMap(mgrsOf)])];
+  const saidNo=new Set(noVisit.filter(d=>d.date===today).map(d=>d.name));
+  const names=[...new Set([...MANAGERS,...all.filter(v=>v.visitDate===today).flatMap(mgrsOf),...saidNo])];
   document.getElementById("today").replaceChildren(h("div",{class:"today"},
     h("div",{class:"when"},`Today · ${fmtDay(today)}`),
     names.map(m=>{
@@ -393,7 +395,7 @@ function renderToday(){
       const done=vs.length>0;
       return h("div",{class:"chip "+(done?"done":"todo")},
         h("span",{class:"mark","aria-hidden":"true"},done?"✓":"–"),h("span",{},m),
-        h("span",{class:"sub"},done?`Logged · ${[...new Set(vs.map(v=>v.restaurant))].join(", ")}`:"Not logged yet"));
+        h("span",{class:"sub"},done?`Logged · ${[...new Set(vs.map(v=>v.restaurant))].join(", ")}`:saidNo.has(m)?"Said no visit today":"Not logged yet"));
     })
   ));
 }
@@ -571,6 +573,8 @@ async function load(){
     return;
   }
   all=(data||[]).map(r=>r.data).filter(v=>v&&v.visitDate);
+  const nv=await sb.from("wa_conversations").select("id,data").like("id","novisit_%");
+  noVisit=(nv.data||[]).map(r=>r.data).filter(d=>d&&d.date&&d.name);
   renderToday();renderAll();
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!modal.classList.contains("show"))load()});

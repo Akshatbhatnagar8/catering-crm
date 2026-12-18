@@ -184,6 +184,7 @@ async function runTool(block, ctx) {
 
   if (block.name === "no_visit_today") {
     await setMeta(from, { noVisitDate: today });
+    await dbUpsert("wa_conversations", `novisit_${today}_${manager.name}`, { date: today, name: manager.name });
     return { message: "Recorded: no visit today.", finished: true };
   }
 
