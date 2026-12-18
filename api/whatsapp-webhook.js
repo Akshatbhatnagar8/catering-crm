@@ -10,6 +10,7 @@ import {
   setMeta,
   getManagers,
   getOpenFindings,
+  visitsSince,
   sendText,
 } from "./_shared.js";
 
@@ -68,13 +69,35 @@ const TOOLS = [
     },
   },
   {
+    name: "update_visit",
+    description:
+      "Add extra observations to a visit already logged TODAY by this manager (see LOGGED TODAY). Use when the manager mentions something more after the visit was saved. Appends; never replaces.",
+    input_schema: {
+      type: "object",
+      properties: {
+        visit_id: { type: "string" },
+        findings_add: { type: "string", description: "Extra observation to append" },
+        foodIssues_add: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { item: { type: "string" }, issue: { type: "string" }, severity: { type: "string", enum: ["minor", "major", "critical"] } },
+            required: ["item", "issue", "severity"],
+          },
+        },
+        improvements_add: { type: "string", description: "Extra action taken" },
+      },
+      required: ["visit_id"],
+    },
+  },
+  {
     name: "no_visit_today",
     description: "Record that the manager did not visit any outlet today, so no more reminders go out today.",
     input_schema: { type: "object", properties: {} },
   },
 ];
 
-function buildSystem(name, today, open) {
+function buildSystem(name, today, open, mine = []) {
   const foodList = Object.entries(FOOD_ITEMS)
     .map(([cat, items]) => `${cat}: ${items.join(", ")}`)
     .join("\n");
@@ -105,6 +128,11 @@ Flow:
 
 Dish names: when a dish matches one in this menu, use the exact menu name. Otherwise use the manager's own words.
 ${foodList}
+
+LOGGED TODAY by ${name} (already saved):
+${mine.length ? mine.map((v) => `- id=${v.id} | ${v.restaurant}`).join("\n") : "(none)"}
+
+If the manager adds something about an outlet listed under LOGGED TODAY (e.g. "actually I also noticed..."), do NOT restart the flow or re-ask the outlet or food questions. Ask at most one short clarifying question if essential (for a dish: how serious), then call update_visit with that id and confirm in one sentence. Only call save_visit for an outlet NOT already listed there.
 
 OPEN FINDINGS (earlier visits not yet resolved):
 ${openBlock}`;
@@ -182,6 +210,35 @@ async function runTool(block, ctx) {
     return { message: count ? `Marked ${count} finding(s) resolved.` : "No matching open findings found.", finished: false };
   }
 
+  if (block.name === "update_visit") {
+    const id = String(input.visit_id || "");
+    if (!/^[\w-]+$/.test(id)) return { message: "Invalid visit id.", finished: false };
+    const rows = await getRows("visits", `id=eq.${id}`);
+    const v = rows[0]?.data;
+    if (!v || v.visitDate !== today || !(v.visitedBy || []).includes(manager.name)) {
+      return { message: "No such visit logged today by this manager.", finished: false };
+    }
+    const addFood = (input.foodIssues_add || []).map((f) => ({
+      item: canonicalFood(f.item),
+      issue: f.issue,
+      severity: ["minor", "major", "critical"].includes(f.severity) ? f.severity : "minor",
+    }));
+    const updated = {
+      ...v,
+      findings: [v.findings, (input.findings_add || "").trim()].filter(Boolean).join("; "),
+      foodIssues: [...(v.foodIssues || []), ...addFood],
+      improvements: [v.improvements, (input.improvements_add || "").trim()].filter(Boolean).join("; "),
+    };
+    const hasIssue = Boolean(updated.findings || updated.foodIssues.length);
+    if (hasIssue && updated.status === "resolved") {
+      updated.status = "open";
+      updated.resolvedAt = null;
+      updated.resolvedBy = null;
+    }
+    await dbUpsert("visits", id, updated);
+    return { message: `Updated the ${v.restaurant} visit.`, finished: true };
+  }
+
   if (block.name === "no_visit_today") {
     await setMeta(from, { noVisitDate: today });
     await dbUpsert("wa_conversations", `novisit_${today}_${manager.name}`, { date: today, name: manager.name });
@@ -218,15 +275,17 @@ export default async function handler(req, res) {
     if (meta.lastMsgId === message.id) return res.status(200).end();
     await setMeta(from, { lastMsgId: message.id, lastInboundDate: today }, meta);
 
-    const [convRows, open] = await Promise.all([
+    const [convRows, open, todays] = await Promise.all([
       getRows("wa_conversations", `id=eq.${from}`),
       getOpenFindings(),
+      visitsSince(today),
     ]);
+    const mine = todays.filter((v) => v.visitDate === today && (v.visitedBy || []).includes(manager.name));
     let state = convRows[0]?.data;
     if (!state || state.date !== today || !Array.isArray(state.messages)) state = { date: today, messages: [] };
     state.messages.push({ role: "user", content: message.text.body.trim() });
 
-    const system = buildSystem(manager.name, today, open);
+    const system = buildSystem(manager.name, today, open, mine);
     const ctx = { manager, from, today };
     let reply = "";
     let finished = false;
