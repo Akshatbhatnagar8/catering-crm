@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>The Chowk - Visits Dashboard</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<style>
+:root{
+  --bg:#f6f5f1;--ink:#191919;--muted:#666;--accent:#b8541a;--border:#e3e0d8;
+  --warn:#c0392b;--good-text:#006c10;--amber:#b37700;--amber-bg:#fff4d6;--green-bg:#e8f5e9;
+  --s1:#257de0;--s1-hover:#1b64be;--s2:#f47230;
+  --seq-0:#f1f0ec;--seq-1:#9dc8f7;--seq-2:#6aabf1;--seq-3:#338ced;--seq-4:#1b64be;--seq-5:#0e3d7e;
+  --sev-minor:#84b9f3;--sev-major:#257de0;--sev-critical:#0f4a96;
+  --grid:#e7e7e7;--axis:#c2c2c2;--crit:#dc3c3d;
+}
+*{box-sizing:border-box;font-family:-apple-system,system-ui,"Segoe UI",Roboto,sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink)}
+a{text-decoration:none;color:inherit}
+header{background:#fff;border-bottom:1px solid var(--border);padding:12px 20px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:20}
+header h1{font-size:16px;margin:0;flex:1}
+button{font-family:inherit;cursor:pointer}
+.btn{background:#fff;color:var(--ink);border:1px solid var(--border);padding:7px 14px;border-radius:6px;font-size:13px;display:inline-block}
+.btn:hover{border-color:#bdb8aa}
+.btn.sm{padding:4px 10px;font-size:12px}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn:disabled{opacity:.4;cursor:default}
+main{max-width:1180px;margin:0 auto;padding:16px 20px 40px}
+
+.today{background:#fff;border:1px solid var(--border);border-radius:12px;padding:12px 16px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.today .when{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;font-weight:700}
+.chip{display:flex;align-items:center;gap:8px;font-size:13px}
+.chip .mark{width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+.chip.done .mark{background:var(--green-bg);color:var(--good-text)}
+.chip.todo .mark{background:#f1f0ec;color:var(--muted)}
+.chip .sub{color:var(--muted);font-size:12px}
+
+.filters{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:16px 0}
+.weeknav{display:flex;align-items:center;gap:6px}
+.weeknav .label{font-size:15px;font-weight:700;min-width:190px;text-align:center}
+.weeknav .label small{display:block;font-size:11px;font-weight:500;color:var(--muted)}
+.filters select{padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:13px;color:var(--ink)}
+.filters .sp{flex:1}
+.filters .hint{font-size:12px;color:var(--muted)}
+
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.tile{background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+.tile .lbl{font-size:12px;color:var(--muted)}
+.tile .val{font-size:28px;font-weight:700;margin:4px 0 2px;line-height:1.1}
+.tile .sub{font-size:12px;color:var(--muted);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.delta.good{color:var(--good-text)}
+.delta.bad{color:var(--warn)}
+
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+.card{background:#fff;border:1px solid var(--border);border-radius:12px;padding:16px;min-width:0}
+.card .top{display:flex;align-items:flex-start;gap:10px;margin-bottom:12px}
+.card .top>div:first-child{flex:1}
+.card h2{font-size:14px;margin:0;font-weight:700}
+.card .subt{font-size:12px;color:var(--muted);margin-top:2px}
+.tbl-btn{padding:3px 10px;font-size:11px;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--muted)}
+.span-4{grid-column:span 4}.span-5{grid-column:span 5}.span-6{grid-column:span 6}.span-7{grid-column:span 7}.span-8{grid-column:span 8}.span-12{grid-column:span 12}
+.card.top-align{align-self:start}
+.empty{font-size:13px;color:var(--muted);padding:14px 0}
+
+svg text{font-size:10px;fill:var(--muted)}
+g.col .bar{fill:var(--s1)}
+g.col .bar.dim{fill:var(--seq-1)}
+g.col .bar.b2{fill:var(--s2)}
+g.col:hover .bar{filter:brightness(.9)}
+g.col:focus{outline:none}
+g.col:focus .hit{stroke:var(--ink);stroke-width:1}
+.hit{fill:transparent}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-bottom:8px;flex-wrap:wrap}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);text-align:left;padding:6px 8px;border-bottom:1px solid var(--border)}
+td{padding:9px 8px;border-bottom:1px solid #f0eee9;vertical-align:middle}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.who{display:flex;align-items:center;gap:8px;font-weight:600}
+.av{width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#fff;flex-shrink:0}
+.avs{display:inline-flex}.avs .av+.av{margin-left:-8px;box-shadow:0 0 0 2px #fff}
+.muted{color:var(--muted)}
+.tag{display:inline-block;padding:2px 8px;border-radius:20px;background:#f1f0ec;font-size:11px;margin:0 4px 2px 0}
+
+.pill{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:20px;background:rgba(220,60,61,.1);font-size:11px;font-weight:600}
+.pill i{font-style:normal;color:var(--crit)}
+.sev{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:20px;padding:2px 10px 2px 8px;font-size:12px;margin:0 6px 4px 0;background:#fff}
+.sev i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.sev em{font-style:normal;color:var(--muted)}
+.age{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:700;background:#f1f0ec;white-space:nowrap}
+.age.old{background:var(--amber-bg);color:var(--amber)}
+.badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:600}
+.badge.open{background:var(--amber-bg);color:var(--amber)}
+.badge.resolved{background:var(--green-bg);color:var(--good-text)}
+
+.og{margin-bottom:14px}
+.og-h{font-size:13px;font-weight:700;margin-bottom:6px;display:flex;gap:8px;align-items:center}
+.of{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid #f0eee9}
+.of-main{flex:1;min-width:0}
+.of-text{font-size:13px;line-height:1.45;margin-bottom:4px}
+.of-meta{font-size:12px;color:var(--muted);line-height:1.45}
+.of-meta b{color:var(--ink);font-weight:600}
+.more{font-size:12px;color:var(--accent)}
+
+.feed-day{font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);font-weight:700;margin:14px 0 4px}
+.act{display:flex;gap:12px;padding:10px 0;border-top:1px solid #f0eee9}
+.act-main{flex:1;min-width:0;font-size:13px;line-height:1.5}
+.act-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:2px}
+.act-line{color:#333}
+.act-line b{color:var(--muted);font-weight:600;font-size:12px;margin-right:4px}
+
+.heat{display:grid;grid-template-columns:70px repeat(12,minmax(0,1fr)) 84px;gap:2px;align-items:center}
+.heat .hd{font-size:10px;color:var(--muted);text-align:center;height:16px;white-space:nowrap}
+.heat .hd.sel{color:var(--ink);font-weight:700}
+.heat .rowlbl{font-size:13px}
+.heat .last{font-size:12px;color:var(--muted);text-align:right;padding-left:6px}
+.heat .last.stale{color:var(--ink);font-weight:600}
+.heat .last.stale i{font-style:normal;color:var(--crit)}
+.cell{height:28px;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600}
+.cell.sel{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.cell:hover,.cell:focus{outline:2px solid var(--ink);outline-offset:-2px}
+.heat-legend{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);margin-top:10px}
+.heat-legend i{width:16px;height:10px;border-radius:2px;display:inline-block}
+
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal.show{display:flex}
+.dialog{background:#fff;border-radius:12px;width:480px;max-width:100%;padding:22px}
+.dialog h3{margin:0 0 6px;font-size:16px}
+.dialog .ctx{font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.5}
+.dialog label{display:block;font-size:11px;color:#555;margin:12px 0 3px;text-transform:uppercase;letter-spacing:.4px}
+.dialog textarea,.dialog select{width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;font-size:13px}
+.dialog textarea{min-height:80px;resize:vertical}
+.dlg-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.err{color:var(--warn);font-size:12px;margin-top:8px}
+
+#tip{position:fixed;display:none;z-index:60;background:#fff;border:1px solid var(--border);border-radius:8px;padding:8px 10px;box-shadow:0 6px 20px rgba(0,0,0,.12);font-size:12px;pointer-events:none;max-width:240px}
+.tip-title{color:var(--muted);margin-bottom:4px}
+.tip-row{display:flex;align-items:center;gap:6px}
+.tip-row strong{font-size:13px}
+.tip-row span{color:var(--muted)}
+.tip-key{width:10px;height:3px;border-radius:2px;flex-shrink:0}
+
+@media(max-width:900px){
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .span-4,.span-5,.span-6,.span-7,.span-8,.span-12{grid-column:span 12}
+  .heat{grid-template-columns:56px repeat(12,minmax(0,1fr)) 70px}
+  .weeknav .label{min-width:150px}
+}
+</style>
+</head>
+<body>
+<header>
+  <a href="/home.html" style="color:#b8541a;font-size:20px;margin-right:4px" title="Home">⌂</a>
+  <h1>📊 Visits Dashboard</h1>
+  <a class="btn" href="/visits.html">All visits →</a>
+</header>
+
+<main>
+  <div id="today"></div>
+  <div class="filters" id="filters"></div>
+  <div id="body"><div class="empty">Loading…</div></div>
+</main>
+<div id="tip" role="tooltip"></div>
+<div class="modal" id="modal"><div class="dialog" id="dialog" role="dialog" aria-modal="true"></div></div>
+
+<script type="module">
+import{createClient}from"https://esm.sh/@supabase/supabase-js@2";
+const sb=createClient(
+  "https://lvcioeljvwahvsulgilt.supabase.co",
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx2Y2lvZWxqdndhaHZzdWxnaWx0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU1NDU4MjIsImV4cCI6MjA5MTEyMTgyMn0.RnOOCg3x-ltDU3H-yME5g8Vd6XCHILXqqFjyWDD1AJs"
+);
+
+const OUTLETS=["Ubud","Sanur","Jimbaran","Kuta"];
+const MANAGERS=["Pawan","Pooja","Arunabh"];
+const AV_COLOR={Pawan:"#1565c0",Pooja:"#6a1b9a",Arunabh:"#2e7d32"};
+const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const DAYS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const SEV=["minor","major","critical"];
+const SEV_COLOR={minor:"var(--sev-minor)",major:"var(--sev-major)",critical:"var(--sev-critical)"};
+const SVG_TAGS=new Set(["svg","g","rect","path","line","text"]);
+
+/* ---------- helpers ---------- */
+function h(tag,attrs={},...kids){
+  const el=SVG_TAGS.has(tag)?document.createElementNS("http://www.w3.org/2000/svg",tag):document.createElement(tag);
+  for(const[k,v]of Object.entries(attrs||{})){
+    if(v===null||v===undefined||v===false)continue;
+    if(k==="class")el.setAttribute("class",v);
+    else if(k.startsWith("on"))el.addEventListener(k.slice(2),v);
+    else el.setAttribute(k,v===true?"":v);
+  }
+  const add=k=>{
+    if(k===null||k===undefined||k===false)return;
+    if(Array.isArray(k))k.forEach(add);
+    else el.append(k instanceof Node?k:document.createTextNode(String(k)));
+  };
+  kids.forEach(add);
+  return el;
+}
+const baliToday=()=>new Date(Date.now()+8*3600*1000).toISOString().slice(0,10);
+const bali=iso=>new Date(Date.parse(iso)+8*3600*1000).toISOString().slice(0,10);
+const addDays=(s,n)=>new Date(Date.parse(s)+n*86400000).toISOString().slice(0,10);
+const daysBetween=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/86400000);
+const weekStart=s=>addDays(s,-((new Date(s).getUTCDay()+6)%7));
+const fmt=s=>`${+s.slice(8)} ${MONTHS[+s.slice(5,7)-1]}`;
+const fmtDay=s=>`${DAYS[new Date(s).getUTCDay()]} ${fmt(s)}`;
+const mgrsOf=v=>Array.isArray(v.visitedBy)?v.visitedBy:[v.visitedBy].filter(Boolean);
+const hasFinding=v=>Boolean((v.findings&&v.findings.trim())||(v.foodIssues&&v.foodIssues.length));
+const between=(d,s,e)=>d>=s&&d<=e;
+const trunc=(s,n)=>s.length>n?s.slice(0,n-1)+"…":s;
+const resolvedDay=v=>v.resolvedAt?bali(v.resolvedAt):null;
+const isResolvedIn=(v,s,e)=>hasFinding(v)&&v.status==="resolved"&&v.resolvedAt&&between(resolvedDay(v),s,e);
+
+let all=[];
+const state={wk:weekStart(baliToday()),outlet:"All",mgr:"All"};
+const inScope=v=>(state.outlet==="All"||v.restaurant===state.outlet)&&(state.mgr==="All"||mgrsOf(v).includes(state.mgr));
+
+/* ---------- tooltip ---------- */
+const tip=document.getElementById("tip");
+function moveTip(e){
+  const pad=12;let x=e.clientX+pad,y=e.clientY+pad;
+  const w=tip.offsetWidth,hh=tip.offsetHeight;
+  if(x+w>innerWidth-8)x=e.clientX-w-pad;
+  if(y+hh>innerHeight-8)y=e.clientY-hh-pad;
+  tip.style.left=Math.max(8,x)+"px";tip.style.top=Math.max(8,y)+"px";
+}
+function showTip(e,title,rows){
+  tip.replaceChildren(
+    title?h("div",{class:"tip-title"},title):null,
+    ...rows.map(r=>h("div",{class:"tip-row"},r.color?h("span",{class:"tip-key",style:`background:${r.color}`}):null,h("strong",{},String(r.value)),h("span",{},r.label)))
+  );
+  tip.style.display="block";moveTip(e);
+}
+const hideTip=()=>{tip.style.display="none"};
+function bindTip(el,title,rows){
+  el.addEventListener("pointerenter",e=>showTip(e,title,rows));
+  el.addEventListener("pointermove",moveTip);
+  el.addEventListener("pointerleave",hideTip);
+  el.addEventListener("focus",()=>{const r=el.getBoundingClientRect();showTip({clientX:r.left+r.width/2,clientY:r.top+8},title,rows)});
+  el.addEventListener("blur",hideTip);
+  el.setAttribute("tabindex","0");
+  el.setAttribute("aria-label",[title,...rows.map(r=>`${r.value} ${r.label}`)].filter(Boolean).join(", "));
+}
+
+/* ---------- shared UI pieces ---------- */
+function dataTable(t){
+  return h("table",{},
+    h("thead",{},h("tr",{},t.head.map((c,i)=>h("th",{class:i?"num":""},c)))),
+    h("tbody",{},t.rows.map(r=>h("tr",{},r.map((c,i)=>h("td",{class:i?"num":""},String(c))))))
+  );
+}
+function card(span,title,subtitle,chart,table){
+  const body=h("div",{},chart);
+  let showing=false;
+  const btn=table?h("button",{class:"tbl-btn",type:"button","aria-pressed":"false",onclick:()=>{
+    showing=!showing;
+    body.replaceChildren(showing?dataTable(table):chart);
+    btn.textContent=showing?"Chart":"Table";
+    btn.setAttribute("aria-pressed",String(showing));
+    hideTip();
+  }},"Table"):null;
+  return h("section",{class:"card "+span},
+    h("div",{class:"top"},h("div",{},h("h2",{},title),subtitle?h("div",{class:"subt"},subtitle):null),btn),
+    body
+  );
+}
+const initials=n=>n.slice(0,2).toUpperCase();
+const avatar=n=>h("span",{class:"av",style:`background:${AV_COLOR[n]||"#777"}`,title:n,"aria-hidden":"true"},initials(n));
+const avatars=names=>h("span",{class:"avs"},names.map(avatar));
+const sevPill=f=>h("span",{class:"sev"},h("i",{style:`background:${SEV_COLOR[f.severity]||SEV_COLOR.minor}`}),
+  `${f.item}: ${f.issue}`,h("em",{},f.severity||"minor"),f.severity==="critical"?h("span",{style:"color:var(--crit)","aria-hidden":"true"},"⚠"):null);
+const ageBadge=n=>h("span",{class:"age"+(n>14?" old":"")},n+"d");
+
+/* ---------- charts ---------- */
+function layout(W,H){return{W,H,L:30,R:8,T:18,B:26}}
+function axes(svg,{W,H,L,R,T,B},yMax){
+  const ph=H-T-B;const y=v=>T+ph-(v/yMax)*ph;
+  [0,yMax/2,yMax].forEach(t=>{
+    svg.append(h("line",{x1:L,x2:W-R,y1:y(t),y2:y(t),stroke:t===0?"var(--axis)":"var(--grid)","stroke-width":1}));
+    svg.append(h("text",{x:L-6,y:y(t)+3,"text-anchor":"end"},t));
+  });
+  return y;
+}
+const topRounded=(x,y0,w,ht)=>{const r=Math.min(4,w/2,ht),yt=y0-ht;return`M${x},${y0}V${yt+r}Q${x},${yt} ${x+r},${yt}H${x+w-r}Q${x+w},${yt} ${x+w},${yt+r}V${y0}Z`};
+const niceMax=m=>m<=4?4:Math.ceil(m/4)*4;
+
+function visitsChart(weeks,selIdx){
+  const g=layout(640,200);const{W,H,L,R,T,B}=g;
+  const yMax=niceMax(Math.max(...weeks.map(w=>w.visits),1));
+  const svg=h("svg",{viewBox:`0 0 ${W} ${H}`,width:"100%",role:"img","aria-label":"Visits per week",style:"display:block;height:auto"});
+  const y=axes(svg,g,yMax);
+  const band=(W-L-R)/weeks.length,bw=Math.min(24,band*0.6),ph=H-T-B;
+  weeks.forEach((w,i)=>{
+    const x=L+band*i+(band-bw)/2;
+    const col=h("g",{class:"col"});
+    if(w.visits>0)col.append(h("path",{class:"bar"+(i===selIdx?"":" dim"),d:topRounded(x,T+ph,bw,(w.visits/yMax)*ph)}));
+    col.append(h("rect",{class:"hit",x:L+band*i,y:T,width:band,height:ph}));
+    bindTip(col,`Week of ${fmt(w.start)}`,[{color:"var(--s1)",value:w.visits,label:w.visits===1?"visit":"visits"}]);
+    svg.append(col);
+    svg.append(h("text",{x:L+band*i+band/2,y:H-8,"text-anchor":"middle",style:i===selIdx?"fill:var(--ink);font-weight:700":""},fmt(w.start)));
+  });
+  const s=weeks[selIdx];
+  if(s&&s.visits>0)svg.append(h("text",{x:L+band*selIdx+band/2,y:y(s.visits)-5,"text-anchor":"middle",style:"font-weight:700;fill:var(--ink);font-size:11px"},s.visits));
+  return svg;
+}
+
+function raisedResolvedChart(weeks,selIdx){
+  const g=layout(640,200);const{W,H,L,R,T,B}=g;
+  const yMax=niceMax(Math.max(...weeks.flatMap(w=>[w.raised,w.resolved]),1));
+  const svg=h("svg",{viewBox:`0 0 ${W} ${H}`,width:"100%",role:"img","aria-label":"Findings raised and resolved per week",style:"display:block;height:auto"});
+  axes(svg,g,yMax);
+  const band=(W-L-R)/weeks.length,bw=Math.min(16,band*0.28),ph=H-T-B;
+  weeks.forEach((w,i)=>{
+    const cx=L+band*i+band/2;
+    const col=h("g",{class:"col"});
+    [[w.raised,"",cx-bw-1],[w.resolved,"b2",cx+1]].forEach(([n,cls,x])=>{
+      if(n>0)col.append(h("path",{class:"bar "+cls,d:topRounded(x,T+ph,bw,(n/yMax)*ph)}));
+    });
+    col.append(h("rect",{class:"hit",x:L+band*i,y:T,width:band,height:ph}));
+    bindTip(col,`Week of ${fmt(w.start)}`,[{color:"var(--s1)",value:w.raised,label:"raised"},{color:"var(--s2)",value:w.resolved,label:"resolved"}]);
+    svg.append(col);
+    svg.append(h("text",{x:cx,y:H-8,"text-anchor":"middle",style:i===selIdx?"fill:var(--ink);font-weight:700":""},fmt(w.start)));
+  });
+  return h("div",{},
+    h("div",{class:"legend"},h("span",{},h("i",{style:"background:var(--s1)"}),"Raised"),h("span",{},h("i",{style:"background:var(--s2)"}),"Resolved")),
+    svg);
+}
+
+function heatmap(scoped,today,wk){
+  const weeks=12,start=addDays(weekStart(today),-7*(weeks-1));
+  const cols=Array.from({length:weeks},(_,i)=>addDays(start,7*i));
+  const rows=state.outlet==="All"?OUTLETS:[state.outlet];
+  const bg=["var(--seq-0)","var(--seq-1)","var(--seq-2)","var(--seq-3)","var(--seq-4)","var(--seq-5)"];
+  const grid=h("div",{class:"heat"},h("div",{}),cols.map((c,i)=>h("div",{class:"hd"+(c===wk?" sel":"")},(i%2===(weeks-1)%2||c===wk)?fmt(c):"")),h("div",{}));
+  const tableRows=[];
+  rows.forEach(o=>{
+    const vs=scoped.filter(v=>v.restaurant===o);
+    const counts=cols.map(c=>vs.filter(v=>between(v.visitDate,c,addDays(c,6))).length);
+    const lastDate=vs.map(v=>v.visitDate).sort().pop();
+    const ago=lastDate?daysBetween(lastDate,today):null;
+    grid.append(h("div",{class:"rowlbl"},o));
+    cols.forEach((c,i)=>{
+      const n=counts[i],lv=Math.min(n,5);
+      const cell=h("div",{class:"cell"+(c===wk?" sel":""),style:`background:${bg[lv]};color:${lv>=3?"#fff":"var(--ink)"}`},n>0?n:"");
+      bindTip(cell,`${o} · week of ${fmt(c)}`,[{value:n,label:n===1?"visit":"visits"}]);
+      grid.append(cell);
+    });
+    const stale=ago===null||ago>7;
+    grid.append(h("div",{class:"last"+(stale?" stale":"")},stale?h("i",{},"⚠ "):null,ago===null?"never":ago===0?"today":`${ago}d ago`));
+    tableRows.push([o,...counts,ago===null?"never":`${ago}d ago`]);
+  });
+  return{el:h("div",{},grid,h("div",{class:"heat-legend"},"Fewer",bg.map(b=>h("i",{style:`background:${b}`})),"More")),table:{head:["Outlet",...cols.map(fmt),"Last visit"],rows:tableRows}};
+}
+
+/* ---------- resolve dialog ---------- */
+const modal=document.getElementById("modal"),dialog=document.getElementById("dialog");
+function closeModal(){modal.classList.remove("show");dialog.replaceChildren()}
+modal.addEventListener("click",e=>{if(e.target===modal)closeModal()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal()});
+function openResolve(v){
+  const names=[...new Set([...MANAGERS,...all.flatMap(mgrsOf)])];
+  const note=h("textarea",{placeholder:"e.g. Chef retrained on dal seasoning; re-checked on Friday",id:"resNote"});
+  const who=h("select",{id:"resWho"},h("option",{value:""},"Select…"),names.map(n=>h("option",{value:n},n)));
+  const err=h("div",{class:"err"});
+  const save=h("button",{class:"btn primary",type:"button"},"Mark resolved");
+  save.addEventListener("click",async()=>{
+    if(!who.value){err.textContent="Choose who resolved it.";return}
+    save.disabled=true;err.textContent="";
+    const v2={...v,status:"resolved",improvements:[v.improvements,note.value.trim()].filter(Boolean).join(" | "),resolvedAt:new Date().toISOString(),resolvedBy:who.value};
+    const{error}=await sb.from("visits").upsert({id:v.id,data:v2});
+    if(error){err.textContent=`Couldn't save: ${error.message}`;save.disabled=false;return}
+    all=all.map(x=>x.id===v.id?v2:x);
+    closeModal();renderAll();
+  });
+  dialog.replaceChildren(
+    h("h3",{},"Mark finding resolved"),
+    h("div",{class:"ctx"},`${v.restaurant} · logged ${fmtDay(v.visitDate)} by ${mgrsOf(v).join(" & ")}`,h("br"),trunc((v.findings||"").trim()||(v.foodIssues||[]).map(f=>f.item).join(", "),140)),
+    h("label",{for:"resNote"},"What was done?"),note,
+    h("label",{for:"resWho"},"Resolved by"),who,err,
+    h("div",{class:"dlg-actions"},h("button",{class:"btn",type:"button",onclick:closeModal},"Cancel"),save)
+  );
+  modal.classList.add("show");note.focus();
+}
+
+/* ---------- sections ---------- */
+function renderToday(){
+  const today=baliToday();
+  const names=[...new Set([...MANAGERS,...all.filter(v=>v.visitDate===today).flatMap(mgrsOf)])];
+  document.getElementById("today").replaceChildren(h("div",{class:"today"},
+    h("div",{class:"when"},`Today · ${fmtDay(today)}`),
+    names.map(m=>{
+      const vs=all.filter(v=>v.visitDate===today&&mgrsOf(v).includes(m));
+      const done=vs.length>0;
+      return h("div",{class:"chip "+(done?"done":"todo")},
+        h("span",{class:"mark","aria-hidden":"true"},done?"✓":"–"),h("span",{},m),
+        h("span",{class:"sub"},done?`Logged · ${[...new Set(vs.map(v=>v.restaurant))].join(", ")}`:"Not logged yet"));
+    })
+  ));
+}
+
+function renderFilters(){
+  const curWk=weekStart(baliToday());
+  const mgrNames=[...new Set([...MANAGERS,...all.flatMap(mgrsOf)])];
+  const shift=n=>()=>{state.wk=addDays(state.wk,7*n);renderAll()};
+  document.getElementById("filters").replaceChildren(
+    h("div",{class:"weeknav"},
+      h("button",{class:"btn",type:"button","aria-label":"Previous week",onclick:shift(-1)},"‹"),
+      h("div",{class:"label"},`${fmt(state.wk)} – ${fmt(addDays(state.wk,6))}`,h("small",{},state.wk===curWk?"This week":`${daysBetween(state.wk,curWk)/7} weeks ago`)),
+      h("button",{class:"btn",type:"button","aria-label":"Next week",disabled:state.wk>=curWk,onclick:shift(1)},"›"),
+      state.wk!==curWk?h("button",{class:"btn",type:"button",onclick:()=>{state.wk=curWk;renderAll()}},"This week"):null),
+    h("select",{"aria-label":"Outlet",onchange:e=>{state.outlet=e.target.value;renderAll()}},
+      ["All",...OUTLETS].map(o=>h("option",{value:o,selected:o===state.outlet},o==="All"?"All outlets":o))),
+    h("select",{"aria-label":"Logged by",onchange:e=>{state.mgr=e.target.value;renderAll()}},
+      ["All",...mgrNames].map(m=>h("option",{value:m,selected:m===state.mgr},m==="All"?"All managers":`Logged by ${m}`))),
+    h("div",{class:"sp"}),
+    h("div",{class:"hint"},"Weeks run Monday to Sunday")
+  );
+}
+
+function renderBody(){
+  const today=baliToday(),curWk=weekStart(today);
+  if(!all.length){document.getElementById("body").replaceChildren(h("div",{class:"empty"},"No visits logged yet. Once managers log visits, they show up here."));return}
+
+  const wk=state.wk,wkEnd=addDays(wk,6),pWk=addDays(wk,-7),pEnd=addDays(wk,-1);
+  const scoped=all.filter(inScope);
+  const outletBase=all.filter(v=>state.outlet==="All"||v.restaurant===state.outlet);
+  const visitsIn=(s,e)=>scoped.filter(v=>between(v.visitDate,s,e));
+  const raisedIn=(s,e)=>visitsIn(s,e).filter(hasFinding);
+  const resolvedIn=(s,e)=>scoped.filter(v=>isResolvedIn(v,s,e));
+
+  /* KPIs */
+  const vW=visitsIn(wk,wkEnd),vP=visitsIn(pWk,pEnd);
+  const rW=raisedIn(wk,wkEnd),rP=raisedIn(pWk,pEnd);
+  const sW=resolvedIn(wk,wkEnd),sP=resolvedIn(pWk,pEnd);
+  const issuesW=rW.reduce((s,v)=>s+(v.foodIssues||[]).length,0);
+  const open=scoped.filter(v=>v.status==="open"&&hasFinding(v));
+  const oldestOpen=open.reduce((a,v)=>(!a||v.visitDate<a.visitDate)?v:a,null);
+  const covered=new Set(vW.map(v=>v.restaurant));
+  const missing=OUTLETS.filter(o=>!covered.has(o));
+  const delta=(cur,old,mode)=>{
+    const d=cur-old;
+    if(d===0)return h("span",{class:"delta"},"same as last week");
+    const cls=mode==="up-good"?(d>0?"good":"bad"):"";
+    return h("span",{class:"delta "+cls},`${d>0?"▲ +":"▼ "}${d} vs last week`);
+  };
+  const tile=(label,value,...sub)=>h("div",{class:"tile"},h("div",{class:"lbl"},label),h("div",{class:"val"},value),h("div",{class:"sub"},sub));
+  const kpis=h("div",{class:"kpis"},
+    tile("Visits",vW.length,delta(vW.length,vP.length,"up-good")),
+    state.outlet==="All"
+      ?tile("Outlets covered",`${covered.size}/${OUTLETS.length}`,missing.length?`Not visited: ${missing.join(", ")}`:"All four visited")
+      :tile("Outlet visited",vW.length?"Yes":"No",state.outlet),
+    tile("Findings raised",rW.length,delta(rW.length,rP.length,"neutral"),issuesW?`${issuesW} food ${issuesW===1?"issue":"issues"}`:null),
+    tile("Resolved",sW.length,delta(sW.length,sP.length,"up-good")),
+    tile("Open now",open.length,oldestOpen?`oldest ${daysBetween(oldestOpen.visitDate,today)}d`:"nothing open")
+  );
+
+  /* weekly trend */
+  const winEnd=[curWk,addDays(wk,21)].sort()[0];
+  const winStart=addDays(winEnd,-49);
+  const weeks=Array.from({length:8},(_,i)=>{const s=addDays(winStart,7*i),e=addDays(s,6);
+    return{start:s,visits:visitsIn(s,e).length,raised:raisedIn(s,e).length,resolved:resolvedIn(s,e).length}});
+  const selIdx=weeks.findIndex(w=>w.start===wk);
+  const trendCard=card("span-6","Visits per week","Latest 8 weeks, selected week highlighted",visitsChart(weeks,selIdx),
+    {head:["Week of","Visits"],rows:weeks.map(w=>[fmt(w.start),w.visits])});
+  const rrCard=card("span-6","Findings raised vs resolved","Is the backlog growing or shrinking?",raisedResolvedChart(weeks,selIdx),
+    {head:["Week of","Raised","Resolved"],rows:weeks.map(w=>[fmt(w.start),w.raised,w.resolved])});
+
+  /* manager scorecard */
+  const weekVisitsAll=outletBase.filter(v=>between(v.visitDate,wk,wkEnd));
+  const active=new Set(weekVisitsAll.flatMap(mgrsOf));
+  const names=[...new Set([...MANAGERS,...active])].filter(m=>state.mgr==="All"||m===state.mgr);
+  const score=names.map(m=>{
+    const vs=weekVisitsAll.filter(v=>mgrsOf(v).includes(m));
+    return{m,visits:vs.length,outlets:[...new Set(vs.map(v=>v.restaurant))],
+      raised:vs.filter(hasFinding).length,
+      issues:vs.reduce((s,v)=>s+(v.foodIssues||[]).length,0),
+      resolved:outletBase.filter(v=>v.resolvedBy===m&&isResolvedIn(v,wk,wkEnd)).length,
+      stillOpen:outletBase.filter(v=>v.status==="open"&&hasFinding(v)&&mgrsOf(v).includes(m)).length};
+  }).sort((a,b)=>b.visits-a.visits||b.resolved-a.resolved);
+  const scoreTable=h("table",{},
+    h("thead",{},h("tr",{},h("th",{},"Manager"),h("th",{},"Outlets visited"),["Visits","Findings raised","Food issues","Resolved by them","Open from their visits"].map(c=>h("th",{class:"num"},c)))),
+    h("tbody",{},score.map(r=>h("tr",{},
+      h("td",{},h("div",{class:"who"},avatar(r.m),r.m)),
+      h("td",{},r.outlets.length?r.outlets.map(o=>h("span",{class:"tag"},o)):h("span",{class:"muted"},"No visits this week")),
+      h("td",{class:"num"},r.visits),h("td",{class:"num"},r.raised),h("td",{class:"num"},r.issues),h("td",{class:"num"},r.resolved),h("td",{class:"num"},r.stillOpen))))
+  );
+  const scoreCard=card("span-12","Manager scorecard",`Who did what, week of ${fmt(wk)}`,scoreTable,null);
+
+  /* open findings board */
+  const byOutlet=OUTLETS.map(o=>({o,items:open.filter(v=>v.restaurant===o).sort((a,b)=>a.visitDate.localeCompare(b.visitDate))})).filter(g=>g.items.length).sort((a,b)=>b.items.length-a.items.length);
+  const board=!byOutlet.length?h("div",{class:"empty"},"Nothing open. Every finding has been resolved."):h("div",{},byOutlet.map(g=>
+    h("div",{class:"og"},
+      h("div",{class:"og-h"},g.o,h("span",{class:"tag"},`${g.items.length} open`)),
+      g.items.slice(0,3).map(v=>h("div",{class:"of"},
+        ageBadge(daysBetween(v.visitDate,today)),
+        h("div",{class:"of-main"},
+          (v.findings||"").trim()?h("div",{class:"of-text"},trunc(v.findings.trim(),160)):null,
+          (v.foodIssues||[]).length?h("div",{},v.foodIssues.map(sevPill)):null,
+          h("div",{class:"of-meta"},`Logged by ${mgrsOf(v).join(" & ")} · ${fmtDay(v.visitDate)} · `,
+            (v.improvements||"").trim()?h("span",{},h("b",{},"Action so far: "),trunc(v.improvements.trim(),110)):h("span",{},"No action recorded yet"))),
+        h("button",{class:"btn sm",type:"button",onclick:()=>openResolve(v)},"Resolve"))),
+      g.items.length>3?h("a",{class:"more",href:"/visits.html"},`+${g.items.length-3} more in Visits`):null)));
+  const boardCard=card("span-7","Open findings","Oldest first. Resolve a finding once it's fixed.",board,null);
+
+  /* repeat issues */
+  const winFrom=addDays(wkEnd,-27);
+  const dishes=new Map();
+  scoped.filter(v=>between(v.visitDate,winFrom,wkEnd)).forEach(v=>(v.foodIssues||[]).forEach(f=>{
+    const name=(f.item||"Unspecified").trim()||"Unspecified",k=name.toLowerCase();
+    if(!dishes.has(k))dishes.set(k,{name,n:0,outlets:new Set(),worst:0,last:"",open:0,visits:new Set()});
+    const d=dishes.get(k);d.n++;d.outlets.add(v.restaurant);
+    d.worst=Math.max(d.worst,Math.max(0,SEV.indexOf(f.severity)));
+    if(v.visitDate>d.last)d.last=v.visitDate;
+    if(v.status==="open"&&!d.visits.has(v.id)){d.open++}
+    d.visits.add(v.id);
+  }));
+  const repeats=[...dishes.values()].filter(d=>d.n>=2).sort((a,b)=>b.n-a.n||b.worst-a.worst).slice(0,6);
+  const repeatBody=!repeats.length?h("div",{class:"empty"},"No dish has been flagged more than once in the last 4 weeks."):h("table",{},
+    h("thead",{},h("tr",{},h("th",{},"Dish"),h("th",{class:"num"},"Flags"),h("th",{},"Where"),h("th",{},"Last flagged"))),
+    h("tbody",{},repeats.map(d=>h("tr",{},
+      h("td",{},h("div",{},d.name),d.worst===2?h("span",{class:"pill"},h("i",{"aria-hidden":"true"},"⚠"),"critical"):h("span",{class:"muted",style:"font-size:12px"},SEV[d.worst])),
+      h("td",{class:"num"},d.n+"×"),
+      h("td",{},[...d.outlets].map(o=>h("span",{class:"tag"},o))),
+      h("td",{class:"muted"},fmt(d.last)))))
+  );
+  const repeatCard=card("span-5 top-align","Repeat issues","Dishes flagged 2+ times in the last 4 weeks. Raise with the kitchen.",repeatBody,null);
+
+  /* activity feed */
+  const events=[];
+  scoped.filter(v=>between(v.visitDate,wk,wkEnd)).forEach(v=>events.push({kind:"visit",day:v.visitDate,t:v.createdAt||v.visitDate,v}));
+  scoped.filter(v=>isResolvedIn(v,wk,wkEnd)&&!between(v.visitDate,wk,wkEnd)).forEach(v=>events.push({kind:"resolve",day:resolvedDay(v),t:v.resolvedAt,v}));
+  events.sort((a,b)=>b.day.localeCompare(a.day)||String(b.t).localeCompare(String(a.t)));
+  const shown=events.slice(0,40);
+  const feed=!shown.length?h("div",{class:"empty"},"No activity logged this week yet."):h("div",{},(()=>{
+    const out=[];let lastDay=null;
+    shown.forEach(ev=>{
+      if(ev.day!==lastDay){out.push(h("div",{class:"feed-day"},fmtDay(ev.day)));lastDay=ev.day}
+      const v=ev.v,m=mgrsOf(v);
+      if(ev.kind==="resolve"){
+        out.push(h("div",{class:"act"},avatar(v.resolvedBy||"?"),h("div",{class:"act-main"},
+          h("div",{class:"act-head"},h("strong",{},v.resolvedBy||"Someone"),"resolved a",h("strong",{},v.restaurant),`finding from ${fmtDay(v.visitDate)}`,h("span",{class:"badge resolved"},"Resolved")),
+          (v.improvements||"").trim()?h("div",{class:"act-line"},h("b",{},"Did"),trunc(v.improvements.trim(),200)):null)));
+        return;
+      }
+      const clean=!hasFinding(v);
+      out.push(h("div",{class:"act"},avatars(m.length?m:["?"]),h("div",{class:"act-main"},
+        h("div",{class:"act-head"},h("strong",{},m.join(" & ")||"Someone"),"visited",h("strong",{},v.restaurant),
+          clean?h("span",{class:"badge resolved"},"All good"):h("span",{class:"badge "+(v.status==="open"?"open":"resolved")},v.status==="open"?"Open":"Resolved"+(v.resolvedBy?` by ${v.resolvedBy}`:""))),
+        (v.findings||"").trim()?h("div",{class:"act-line"},h("b",{},"Found"),v.findings.trim()):null,
+        (v.foodIssues||[]).length?h("div",{style:"margin-top:4px"},v.foodIssues.map(sevPill)):null,
+        (v.improvements||"").trim()?h("div",{class:"act-line"},h("b",{},"Did"),v.improvements.trim()):null)));
+    });
+    return out;
+  })());
+  const feedCard=card("span-12","Activity this week",`Visits, findings and fixes, ${fmt(wk)} to ${fmt(wkEnd)}${events.length>40?" (latest 40)":""}`,feed,null);
+
+  /* coverage heatmap */
+  const heat=heatmap(scoped,today,wk);
+  const heatCard=card("span-12","Outlet coverage","Visits per outlet per week, latest 12 weeks",heat.el,heat.table);
+
+  document.getElementById("body").replaceChildren(kpis,h("div",{class:"grid"},trendCard,rrCard,scoreCard,boardCard,repeatCard,feedCard,heatCard));
+}
+
+function renderAll(){renderFilters();renderBody();hideTip()}
+
+async function load(){
+  const{data,error}=await sb.from("visits").select("data");
+  if(error){
+    document.getElementById("body").replaceChildren(h("div",{class:"empty"},
+      error.code==="42P01"?"The visits table doesn't exist yet. Open Restaurant Visits and follow its setup note.":`Couldn't load visits: ${error.message}`));
+    return;
+  }
+  all=(data||[]).map(r=>r.data).filter(v=>v&&v.visitDate);
+  renderToday();renderAll();
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!modal.classList.contains("show"))load()});
+load();
+</script>
+</body>
+</html>
