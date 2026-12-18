@@ -207,6 +207,7 @@ const fmtDay=s=>`${DAYS[new Date(s).getUTCDay()]} ${fmt(s)}`;
 const mgrsOf=v=>Array.isArray(v.visitedBy)?v.visitedBy:[v.visitedBy].filter(Boolean);
 const hasFinding=v=>Boolean((v.findings&&v.findings.trim())||(v.foodIssues&&v.foodIssues.length));
 const between=(d,s,e)=>d>=s&&d<=e;
+const issueLines=v=>(v.findings||"").split(/;\s*/).map(x=>x.trim()).filter(Boolean);
 const trunc=(s,n)=>s.length>n?s.slice(0,n-1)+"…":s;
 const resolvedDay=v=>v.resolvedAt?bali(v.resolvedAt):null;
 const isResolvedIn=(v,s,e)=>hasFinding(v)&&v.status==="resolved"&&v.resolvedAt&&between(resolvedDay(v),s,e);
@@ -496,7 +497,7 @@ function renderBody(){
       g.items.slice(0,3).map(v=>h("div",{class:"of"},
         ageBadge(daysBetween(v.visitDate,today)),
         h("div",{class:"of-main"},
-          (v.findings||"").trim()?h("div",{class:"of-text"},trunc(v.findings.trim(),160)):null,
+          issueLines(v).map(t=>h("div",{class:"of-text"},"• "+trunc(t,120))),
           (v.foodIssues||[]).length?h("div",{},v.foodIssues.map(sevPill)):null,
           h("div",{class:"of-meta"},`Logged by ${mgrsOf(v).join(" & ")} · ${fmtDay(v.visitDate)} · `,
             (v.improvements||"").trim()?h("span",{},h("b",{},"Action so far: "),trunc(v.improvements.trim(),110)):h("span",{},"No action recorded yet"))),
@@ -548,7 +549,7 @@ function renderBody(){
       out.push(h("div",{class:"act"},avatars(m.length?m:["?"]),h("div",{class:"act-main"},
         h("div",{class:"act-head"},h("strong",{},m.join(" & ")||"Someone"),"visited",h("strong",{},v.restaurant),
           clean?h("span",{class:"badge resolved"},"All good"):h("span",{class:"badge "+(v.status==="open"?"open":"resolved")},v.status==="open"?"Open":"Resolved"+(v.resolvedBy?` by ${v.resolvedBy}`:""))),
-        (v.findings||"").trim()?h("div",{class:"act-line"},h("b",{},"Found"),v.findings.trim()):null,
+        issueLines(v).map((t,i)=>h("div",{class:"act-line"},h("b",{},i?"":"Found"),(i?"• ":"")+t)),
         (v.foodIssues||[]).length?h("div",{style:"margin-top:4px"},v.foodIssues.map(sevPill)):null,
         (v.improvements||"").trim()?h("div",{class:"act-line"},h("b",{},"Did"),v.improvements.trim()):null)));
     });

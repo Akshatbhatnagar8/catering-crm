@@ -124,6 +124,8 @@ Flow:
 5. Ask what action they took or instructed.
 6. Call save_visit with one entry per outlet, then confirm in one sentence.
 
+findings must list ONLY problems, each as a short separate phrase (e.g. "Marketing board outside broken"). Never record positives like "service was fine" or "everything else good" in findings.
+
 "All good" or "nothing to report" is a valid visit: save it with empty findings, no food issues and empty improvements.
 
 Dish names: when a dish matches one in this menu, use the exact menu name. Otherwise use the manager's own words.
@@ -251,6 +253,9 @@ async function runTool(block, ctx) {
   }
 
   if (block.name === "no_visit_today") {
+    if ((ctx.mine || []).length) {
+      return { message: "The manager already logged a visit today, so nothing was recorded. Just say a brief goodbye.", finished: true };
+    }
     await setMeta(from, { noVisitDate: today });
     await dbUpsert("wa_conversations", `novisit_${today}_${manager.name}`, { date: today, name: manager.name });
     return { message: "Recorded: no visit today.", finished: true };
@@ -297,7 +302,7 @@ export default async function handler(req, res) {
     state.messages.push({ role: "user", content: message.text.body.trim() });
 
     const system = buildSystem(manager.name, today, open, mine);
-    const ctx = { manager, from, today };
+    const ctx = { manager, from, today, mine };
     let reply = "";
     let finished = false;
 
