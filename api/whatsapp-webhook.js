@@ -54,6 +54,7 @@ const TOOLS = [
             type: "object",
             properties: {
               restaurant: { type: "string", enum: RESTAURANTS },
+              visited_with: { type: "array", items: { type: "string", enum: PEOPLE }, description: "Other people who went to this outlet together with the sender (not the sender). Only names the sender actually mentioned." },
               issues: { type: "array", items: ISSUE_SCHEMA },
               improvements: { type: "string", description: "Actions the manager took or instructed" },
             },
@@ -88,6 +89,7 @@ const TOOLS = [
         restaurant: { type: "string", description: "Outlet name; use if unsure of the id" },
         issues_add: { type: "array", items: ISSUE_SCHEMA },
         improvements_add: { type: "string", description: "Extra action taken" },
+        add_visitors: { type: "array", items: { type: "string", enum: PEOPLE }, description: "Other people who also went on this visit, if the manager now mentions them" },
       },
       required: [],
     },
@@ -148,7 +150,7 @@ Flow (only when they are reporting a visit):
 5. Ask what action they took or instructed.
 6. Call save_visit with one entry per outlet, then confirm in one sentence.
 
-Issues: every separate problem is its own entry in issues, classified by type. Dish quality problems are type food (item, issue, severity). Things that ran out (beer, milk, ingredients) are type stock_out with the item name. Never record positives like "service was fine" as an issue. If the manager says someone specific should fix or handle an issue (a name from ${PEOPLE.join(", ")}), set that issue's assignee; otherwise leave assignee out. Never invent an assignee. For each stock-out, ask once whether Komang (purchasing) should handle ordering it; if the manager says yes, set the assignee to Komang, and if they name someone else, use that person. After saving, you may say a task was added to someone's to-do list only if the tool result says so.
+Together: if the person says others went with them (e.g. "Pooja, Arunabh and I went to Kuta"), put those names in visited_with for that outlet so the visit counts for everyone. Never add yourself or the sender. If they mention it later, including follow-ups like "I also went with Pooja and Arunabh", "Pawan came too" or "also mark Pooja and Arunabh as visited with me", call update_visit with add_visitors (and the outlet, or the visit_id from LOGGED TODAY); that adds them to the visit already saved, never a new visit. If LOGGED TODAY has several outlets and it is unclear which one, ask which outlet in one short line. If nothing is logged today yet, ask which outlet they all went to, then save_visit with visited_with. Confirm in one short line who was added.\n\nIssues: every separate problem is its own entry in issues, classified by type. Dish quality problems are type food (item, issue, severity). Things that ran out (beer, milk, ingredients) are type stock_out with the item name. Never record positives like "service was fine" as an issue. If the manager says someone specific should fix or handle an issue (a name from ${PEOPLE.join(", ")}), set that issue's assignee; otherwise leave assignee out. Never invent an assignee. For each stock-out, ask once whether Komang (purchasing) should handle ordering it; if the manager says yes, set the assignee to Komang, and if they name someone else, use that person. After saving, you may say a task was added to someone's to-do list only if the tool result says so.
 
 "All good" or "nothing to report" is a valid visit: save it with an empty issues list and empty improvements.
 
@@ -218,7 +220,7 @@ async function runTool(block, ctx) {
       const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}_${v.restaurant.slice(0, 3).toLowerCase()}`;
       const base = {
         id,
-        visitedBy: [manager.name],
+        visitedBy: [...new Set([manager.name, ...(v.visited_with || []).filter((n) => PEOPLE.includes(n))])],
         restaurant: v.restaurant,
         visitDate: today,
         improvements: (v.improvements || "").trim(),
@@ -271,7 +273,8 @@ async function runTool(block, ctx) {
     const made = await addTodos(v, added, manager);
     const issues = [...normalizeIssues(v), ...added];
     const improvements = [v.improvements, (input.improvements_add || "").trim()].filter(Boolean).join("; ");
-    await dbUpsert("visits", id, withIssues({ ...v, improvements }, issues, manager.name));
+    const visitedBy = [...new Set([...(v.visitedBy || []), ...(input.add_visitors || []).filter((n) => PEOPLE.includes(n))])];
+    await dbUpsert("visits", id, withIssues({ ...v, improvements, visitedBy }, issues, manager.name));
     return {
       message: `Saved: updated the ${v.restaurant} visit.${todoNote(made)} Do not ask further questions about it; confirm in one sentence and end.`,
       finished: true,
