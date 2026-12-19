@@ -111,8 +111,23 @@ const TOOLS = [
         assignee: { type: "string", enum: PEOPLE, description: "Who must do it. Leave out if the person means themselves." },
         due: { type: "string", description: "Due date as YYYY-MM-DD, only if they gave one (work out dates from today's date)." },
         priority: { type: "string", enum: ["high", "med", "low"], description: "Only if they said how urgent it is" },
+        context: { type: "string", description: "Extra background for the person doing the task (why, where, who to talk to, details), only if the sender gave any. Keep the sender's meaning, in English." },
       },
       required: ["text"],
+    },
+  },
+  {
+    name: "add_task_note",
+    description:
+      "Add context or a note to a task that already exists on someone's to-do list (for example 'add a note to the AC task: the technician comes Tuesday'). Do not use it to create a new task.",
+    input_schema: {
+      type: "object",
+      properties: {
+        task: { type: "string", description: "A few words from the existing task's text to find it" },
+        note: { type: "string", description: "The context to add, in English" },
+        assignee: { type: "string", enum: PEOPLE, description: "Whose task it is. Leave out if it is the sender's own." },
+      },
+      required: ["task", "note"],
     },
   },
   {
@@ -140,7 +155,7 @@ If this is the start of the conversation, greet the manager by name and introduc
 
 Tone: playful and light in the opening (a friendly greeting, a little humour, maybe one emoji such as a samosa or wave). The moment the manager starts reporting problems, switch to serious and precise: no jokes, no emojis, calm and clear, and treat every issue as important (confirm exactly what, where and how bad). Return to a short, warm thank-you only after everything is saved. Ask one question at a time, and never re-ask something the manager already told you.
 
-Tasks: if the person wants a task, reminder or to-do added (for themselves or for someone else, with or without a visit), call add_todo right away and confirm in one short line; do not start the visit flow for that. Nobody is notified; it just appears on the assignee's to-do list.
+Tasks: if the person wants a task, reminder or to-do added (for themselves or for someone else, with or without a visit), call add_todo right away and confirm in one short line, putting any background or details they gave into the context field; if they want to add a note or extra context to a task that already exists, call add_task_note; do not start the visit flow for that. Nobody is notified; it just appears on the assignee's to-do list.
 
 Flow (only when they are reporting a visit):
 1. Ask which outlet(s) they visited today. If they did not visit anywhere, call no_visit_today and say a brief goodbye.
@@ -300,8 +315,25 @@ async function runTool(block, ctx) {
     const priority = ["high", "med", "low"].includes(block.input?.priority) ? block.input.priority : "med";
     const id = `wa_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const full = assignee === manager.name ? text : `${text} (from ${manager.name})`;
-    await dbUpsert("todos", id, { id, assignee, text: full, done: false, doneAt: "", priority, category: "Other", recurring: "", due, bigRock: false, created: new Date().toISOString() });
-    return { message: `Added to ${assignee}'s to-do list${due ? `, due ${due}` : ""}. Confirm in one short line. Do not say anyone was notified.`, finished: false };
+    const ctxText = String(block.input?.context || "").trim();
+    const nowIso = new Date().toISOString();
+    const notes = ctxText ? [{ by: manager.name, at: nowIso, text: ctxText }] : [];
+    await dbUpsert("todos", id, { id, assignee, text: full, done: false, doneAt: "", priority, category: "Other", recurring: "", due, bigRock: false, created: nowIso, ...(notes.length ? { notes } : {}) });
+    return { message: `Added to ${assignee}'s to-do list${due ? `, due ${due}` : ""}${notes.length ? ", with the context saved on the task" : ""}. Confirm in one short line. Do not say anyone was notified.`, finished: false };
+  }
+
+  if (block.name === "add_task_note") {
+    const note = String(block.input?.note || "").trim();
+    const q = String(block.input?.task || "").trim().toLowerCase();
+    if (!note || !q) return { message: "ERROR: need the task and the note. Nothing was added.", finished: false };
+    const who = PEOPLE.includes(block.input?.assignee) ? block.input.assignee : manager.name;
+    const rows = await getRows("todos", "limit=1000");
+    const matches = (rows || []).map((r) => r.data).filter((t) => t && !t.done && t.assignee === who && String(t.text || "").toLowerCase().includes(q));
+    if (!matches.length) return { message: `ERROR: no open task of ${who} matches "${block.input.task}". Ask which task they mean.`, finished: false };
+    if (matches.length > 1) return { message: `ERROR: several open tasks match: ${matches.slice(0, 5).map((t) => `"${t.text}"`).join("; ")}. Ask which one. Nothing was added.`, finished: false };
+    const t = matches[0];
+    await dbUpsert("todos", t.id, { ...t, notes: [...(t.notes || []), { by: manager.name, at: new Date().toISOString(), text: note }] });
+    return { message: `Note added to "${t.text}". Confirm in one short line. Do not say anyone was notified.`, finished: false };
   }
 
   if (block.name === "no_visit_today") {
